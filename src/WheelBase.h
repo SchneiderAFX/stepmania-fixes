@@ -86,6 +86,9 @@ protected:
 	/* Called after the items are rebuilt, to have the images of the items
 	 * around the cursor read ahead of time. */
 	virtual void PrefetchItemImages() {}
+	/* Called every update, to have the full size images of the item the wheel
+	 * stops on decoded ahead of time. */
+	virtual void UpdateItemPrefetch( float fDeltaTime ) {}
 	void SetPositions();
 
 	int FirstVisibleIndex();

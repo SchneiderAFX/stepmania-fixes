@@ -10,6 +10,7 @@
 #include "RageSurfaceUtils_Zoom.h"
 #include "RageSurfaceUtils_Dither.h"
 #include "RageSurface_Load.h"
+#include "RageSurfacePrefetch.h"
 #include "arch/Dialog/Dialog.h"
 #include "StepMania.h"
 
@@ -77,13 +78,21 @@ void RageBitmapTexture::Create()
 	/* Load the image into a RageSurface. */
 	RString error;
 	RageSurface *pImg = nullptr;
+	/* True while pImg is an image decoded in the background and not changed
+	 * since: its traits are known and FixHiddenAlpha was already done. */
+	bool bPrefetched = false;
+	int iPrefetchedTraits = 0;
 	if(actualID.filename == TEXTUREMAN->GetScreenTextureID().filename)
 	{
 		pImg= TEXTUREMAN->GetScreenSurface();
 	}
 	else
 	{
-		pImg= RageSurfaceUtils::LoadFile(actualID.filename, error);
+		/* Use the image decoded in the background, if it was requested. */
+		pImg= RageSurfacePrefetch::Take(actualID.filename, iPrefetchedTraits);
+		bPrefetched = pImg != nullptr;
+		if( pImg == nullptr )
+			pImg= RageSurfaceUtils::LoadFile(actualID.filename, error);
 	}
 
 	/* Tolerate corrupt/unknown images. */
@@ -98,12 +107,15 @@ void RageBitmapTexture::Create()
 	}
 
 	if( actualID.bHotPinkColorKey )
+	{
 		RageSurfaceUtils::ApplyHotPinkColorKey( pImg );
+		bPrefetched = false;
+	}
 
 	{
 		/* Do this after setting the color key for paletted images; it'll also return
 		 * TRAIT_NO_TRANSPARENCY if the color key is never used. */
-		int iTraits = RageSurfaceUtils::FindSurfaceTraits( pImg );
+		int iTraits = bPrefetched? iPrefetchedTraits: RageSurfaceUtils::FindSurfaceTraits( pImg );
 		if( iTraits & RageSurfaceUtils::TRAIT_NO_TRANSPARENCY )
 			actualID.iAlphaBits = 0;
 		else if( iTraits & RageSurfaceUtils::TRAIT_BOOL_TRANSPARENCY )
@@ -185,7 +197,10 @@ void RageBitmapTexture::Create()
 	}
 
 	if( pImg->w != m_iImageWidth || pImg->h != m_iImageHeight )
+	{
 		RageSurfaceUtils::Zoom( pImg, m_iImageWidth, m_iImageHeight );
+		bPrefetched = false;
+	}
 
 	if( actualID.iGrayscaleBits != -1 && DISPLAY->SupportsTextureFormat(RagePixelFormat_PAL) )
 	{
@@ -193,6 +208,7 @@ void RageBitmapTexture::Create()
 
 		delete pImg;
 		pImg = pGrayscale;
+		bPrefetched = false;
 	}
 
 	// Figure out which texture format we want the renderer to use.
@@ -259,12 +275,14 @@ void RageBitmapTexture::Create()
 		RageSurfaceUtils::ErrorDiffusionDither( pImg, dst );
 		delete pImg;
 		pImg = dst;
+		bPrefetched = false;
 	}
 
 	/* This needs to be done *after* the final resize, since that resize
 	 * may introduce new alpha bits that need to be set.  It needs to be
 	 * done *before* we set up the palette, since it might change it. */
-	RageSurfaceUtils::FixHiddenAlpha( pImg );
+	if( !bPrefetched ) // already done in the background otherwise
+		RageSurfaceUtils::FixHiddenAlpha( pImg );
 
 	/* Scale up to the texture size, if needed. */
 	RageSurfaceUtils::ConvertSurface( pImg, m_iTextureWidth, m_iTextureHeight,

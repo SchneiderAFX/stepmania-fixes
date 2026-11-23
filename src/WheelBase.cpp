@@ -255,6 +255,8 @@ void WheelBase::Update( float fDeltaTime )
 				m_fPositionOffsetFromSelection = 0;
 		}
 	}
+
+	UpdateItemPrefetch( fDeltaTime );
 }
 
 void WheelBase::UpdateSwitch()

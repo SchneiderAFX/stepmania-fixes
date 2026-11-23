@@ -28,6 +28,7 @@
 #include "Game.h"
 #include "RageSurface.h"
 #include "RageSurface_Load.h"
+#include "RageSurfacePrefetch.h"
 #include "CommandLineActions.h"
 
 #if !defined(SUPPORT_OPENGL) && !defined(SUPPORT_D3D)
@@ -315,6 +316,7 @@ void ShutdownGame()
 	SAFE_DELETE( CRYPTMAN );
 	SAFE_DELETE( MEMCARDMAN );
 	SAFE_DELETE( SONGMAN );
+	RageSurfacePrefetch::Shutdown();
 	SAFE_DELETE( IMAGECACHE );
 	SAFE_DELETE( SONGINDEX );
 	SAFE_DELETE( SOUND ); // uses GAMESTATE, PREFSMAN

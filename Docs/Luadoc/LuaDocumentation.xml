@@ -523,6 +523,15 @@ save yourself some time, copy this for undocumented things:
 	<Function name='PositionPerPlayer' theme='_fallback' return='float' arguments='PlayerNumber pn, float p1val, float p2val'>
 		[02 Actor.lua] Returns either <code>p1val</code> or <code>p2val</code> depending on <code>pn</code>.
 	</Function>
+	<Function name='PrefetchImage' return='bool' arguments='string sPath'>
+		Decodes the image file at <code>sPath</code> on a background thread, so that loading it later at full size (with <Link class='Sprite' function='Load' />, for example) only has to upload it to the graphics card. Decoding is most of the cost of loading a full size image: a 512x512 PNG jacket takes several milliseconds to decode, a small banner a fraction of that. Returns true if the image was queued; false if prefetching is off, the file isn't an image, it's already loaded as a texture, or it was already requested.<br />
+		Request an image shortly before it's shown. The few most recent requests are kept and the older ones are dropped, and decoded images that are never loaded are freed after a while, so requesting many images at once doesn't help. The music wheel already requests the full size jacket and banner of the song it stops on.<br />
+		The <code>TexturePrefetch</code> preference (on by default) turns this off; images are then decoded when they're loaded, as before.<br />
+		Not every version of StepMania has this function, so check that it exists before calling it:
+<pre><code>
+if PrefetchImage then PrefetchImage(song:GetJacketPath()) end
+</code></pre>
+	</Function>
 	<Function name='PrettyPercent' return='string' arguments='float num, float den'>
 		Returns a formatted percent with the specified <code>num</code>erator and <code>den</code>ominator.
 	</Function>
@@ -6891,7 +6900,7 @@ end
 	<Description>
 		Possible values for the <code>ImageCache</code> preference, which controls the cache of reduced-quality images (banners, jackets, backgrounds and the other types listed in the <code>ImageCache</code> metric of the <code>[Common]</code> group) used by <Link class='Sprite' function='LoadFromCached' /> and the music wheel.<br />
 		<code>Off</code>: cached images are not kept in memory, so the places that use the cache show no image. The engine picks this mode on systems with very little memory.<br />
-		<code>LowResPreload</code> (default): cached images are read from disk the first time they are used and kept in memory up to the <code>ImageCacheMemoryMB</code> preference (default 128). When the budget is full, the images used least recently are dropped from memory and read again the next time they are needed. The music wheel reads the images of the songs around the cursor ahead of time on a background thread, so scrolling does not wait for the disk. Setting <code>ImageCacheMemoryMB</code> to 0 loads every cached image into memory when the songs are loaded, as older versions did; that uses much more memory and startup time with large song libraries.<br />
+		<code>LowResPreload</code> (default): cached images are read from disk the first time they are used and kept in memory up to the <code>ImageCacheMemoryMB</code> preference (default 128). When the budget is full, the images used least recently are dropped from memory and read again the next time they are needed. The music wheel reads the images of the songs around the cursor ahead of time on a background thread, so scrolling does not wait for the disk. Setting <code>ImageCacheMemoryMB</code> to 0 loads every cached image into memory when the songs are loaded, as older versions did; that uses much more memory and startup time with large song libraries. Full size images are decoded ahead of time separately; see <Link class='GLOBAL' function='PrefetchImage' />.<br />
 		<code>LowResLoadOnDemand</code>: cached images are loaded for a song group when a screen asks for them, and unloaded afterwards.<br />
 		<code>Full</code>: banners are loaded at full size, and the full-size song images are loaded into memory when the songs are loaded.
 	</Description>

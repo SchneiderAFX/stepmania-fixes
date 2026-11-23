@@ -23,6 +23,7 @@
 #include "MessageManager.h"
 #include "LocalizedString.h"
 #include "ImageCache.h"
+#include "RageSurfacePrefetch.h"
 
 #include <cmath>
 #include <cstddef>
@@ -1305,6 +1306,31 @@ void MusicWheel::PrefetchItemImages()
 		}
 	}
 	IMAGECACHE->Prefetch( vsPaths );
+}
+
+/* Once the wheel has stood still on a song for a moment, decode its full size
+ * jacket and banner in the background: the next screens (stage information,
+ * evaluation) usually load them at full size. */
+void MusicWheel::UpdateItemPrefetch( float fDeltaTime )
+{
+	if( m_bEmpty || m_CurWheelItemData.empty() || !IsSettled() )
+	{
+		m_fSettledSeconds = 0;
+		return;
+	}
+
+	m_fSettledSeconds += fDeltaTime;
+	if( m_fSettledSeconds < 0.1f )
+		return;
+
+	const Song *pSong = GetCurWheelItemData( m_iSelection )->m_pSong;
+	if( pSong == nullptr || pSong == m_pPrefetchedSong )
+		return;
+	m_pPrefetchedSong = pSong;
+
+	// The newest request is decoded first; the jacket is the bigger image.
+	RageSurfacePrefetch::Request( pSong->GetBannerPath() );
+	RageSurfacePrefetch::Request( pSong->GetJacketPath() );
 }
 
 

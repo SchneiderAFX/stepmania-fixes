@@ -68,6 +68,10 @@ protected:
 
 	virtual void UpdateSwitch();
 	virtual void PrefetchItemImages();
+	virtual void UpdateItemPrefetch( float fDeltaTime );
+	// How long the wheel has stood still, and the song whose images were last requested.
+	float m_fSettledSeconds = 0;
+	const Song *m_pPrefetchedSong = nullptr;
 
 	std::vector<MusicWheelItemData *> & getWheelItemsData(SortOrder so);
 	void readyWheelItemsData(SortOrder so);
