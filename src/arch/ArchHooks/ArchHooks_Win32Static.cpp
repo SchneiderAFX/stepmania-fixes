@@ -18,6 +18,8 @@
 
 
 static bool g_bTimerInitialized;
+/* Ticks per second of QueryPerformanceCounter, or 0 to use timeGetTime. */
+static std::int64_t g_iPerformanceFrequency = 0;
 
 static void InitTimer()
 {
@@ -25,13 +27,29 @@ static void InitTimer()
 		return;
 	g_bTimerInitialized = true;
 
+	/* Still wanted with the performance counter: it makes Sleep() wake up
+	 * within about a millisecond. */
 	timeBeginPeriod( 1 );
+
+	LARGE_INTEGER freq;
+	if( QueryPerformanceFrequency(&freq) && freq.QuadPart > 0 )
+		g_iPerformanceFrequency = freq.QuadPart;
 }
 
 std::int64_t ArchHooks::GetMicrosecondsSinceStart( bool bAccurate )
 {
 	if( !g_bTimerInitialized )
 		InitTimer();
+
+	/* QueryPerformanceCounter has microsecond resolution (timeGetTime only has
+	 * milliseconds), is monotonic and doesn't wrap, so it needs no fixups. */
+	LARGE_INTEGER counter;
+	if( g_iPerformanceFrequency > 0 && QueryPerformanceCounter(&counter) )
+	{
+		/* Split the division, so counter * 1000000 can't overflow. */
+		const std::int64_t c = counter.QuadPart, f = g_iPerformanceFrequency;
+		return (c / f) * 1000000 + (c % f) * 1000000 / f;
+	}
 
 	std::int64_t ret = timeGetTime() * std::int64_t(1000);
 	if( bAccurate )

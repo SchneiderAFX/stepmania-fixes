@@ -653,6 +653,12 @@ static void RefreshRate( int &sel, bool ToSel, const ConfOption *pConfOption )
 	MoveMap( sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping) );
 }
 
+static void MaxFPS( int &sel, bool ToSel, const ConfOption *pConfOption )
+{
+	const int mapping[] = { 0,30,60,75,90,120,144,165,240,360 };
+	MoveMap( sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping) );
+}
+
 static void DisplayAspectRatio( int &sel, bool ToSel, const ConfOption *pConfOption )
 {
 	const float mapping[] = { 3/4.f, 1, 4/3.0f, 5/4.0f, 16/10.0f, 16/9.f, 8/3.f };
@@ -925,6 +931,7 @@ static void InitializeConfOptions()
 	g_ConfOptions.back().m_iEffects = OPT_APPLY_GRAPHICS;
 	ADD( ConfOption( "Vsync",			MovePref<bool>,		"No", "Yes" ) );
 	g_ConfOptions.back().m_iEffects = OPT_APPLY_GRAPHICS;
+	ADD( ConfOption( "MaxFPS",			MaxFPS,			"Off","|30","|60","|75","|90","|120","|144","|165","|240","|360" ) );
 	ADD( ConfOption( "FastNoteRendering", MovePref<bool>, "Off", "On"));
 	ADD( ConfOption( "ShowStats",			MovePref<bool>,		"Off","On" ) );
 	ADD( ConfOption( "ShowBanners",			MovePref<bool>,		"Off","On" ) );

@@ -15,10 +15,16 @@
 #include "DisplaySpec.h"
 #include "arch/ArchHooks/ArchHooks.h"
 
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <thread>
 #include <vector>
+
+#if defined(_WIN32)
+#include <windows.h> // high resolution waitable timer for MaxFPS
+#endif
 
 
 // Statistics stuff
@@ -53,6 +59,96 @@ RageDisplay*		DISPLAY	= nullptr; // global and accessible from anywhere in our p
 
 Preference<bool>  LOG_FPS( "LogFPS", false );
 Preference<float> g_fFrameLimitPercent( "FrameLimitPercent", 0.0f );
+/* Most frames per second to draw, with or without vsync; 0 means no limit.
+ * Unlike FrameLimitPercent, this is a number of frames, not a fraction of the
+ * refresh rate. Input is read on its own thread and timestamped, so limiting
+ * the frame rate doesn't change how steps are judged. */
+Preference<int> g_iMaxFPS( "MaxFPS", 0 );
+
+namespace
+{
+	using FrameClock = std::chrono::steady_clock;
+	FrameClock::time_point g_NextFrameAt;
+	bool g_bPacingFrames = false;
+
+	/* Wait until tp: sleep for most of the time, then spin for the last part,
+	 * because sleeping alone can wake up a millisecond or two late. The spin
+	 * doesn't yield: giving up the time slice can lose it for several ms. */
+	void WaitUntil( FrameClock::time_point tp )
+	{
+		using std::chrono::microseconds;
+#if defined(_WIN32)
+		/* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION (Windows 10 1803 and newer)
+		 * wakes up within about half a millisecond; older Windows don't have
+		 * it and use Sleep, which timeBeginPeriod(1) makes ~1 ms accurate. */
+		static HANDLE hTimer = [] {
+			HANDLE h = CreateWaitableTimerExW( nullptr, nullptr, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS );
+			LOG->Info( "MaxFPS: waiting with %s", h != nullptr? "a high resolution timer": "Sleep" );
+			return h;
+		}();
+		const FrameClock::duration margin = hTimer != nullptr? microseconds(700): microseconds(2000);
+#else
+		const FrameClock::duration margin = microseconds(300);
+#endif
+		for(;;)
+		{
+			const FrameClock::time_point now = FrameClock::now();
+			if( now >= tp )
+				return;
+			const FrameClock::duration left = tp - now;
+			if( left <= margin )
+				continue; // spin
+
+			const FrameClock::duration sleep = left - margin;
+#if defined(_WIN32)
+			if( hTimer != nullptr )
+			{
+				LARGE_INTEGER due; // negative: relative, in 100 ns units
+				due.QuadPart = -LONGLONG( std::chrono::duration_cast<microseconds>(sleep).count() * 10 );
+				if( SetWaitableTimer(hTimer, &due, 0, nullptr, nullptr, FALSE) )
+				{
+					WaitForSingleObject( hTimer, INFINITE );
+					continue;
+				}
+			}
+			const DWORD ms = DWORD( std::chrono::duration_cast<std::chrono::milliseconds>(sleep).count() );
+			if( ms > 0 )
+				Sleep( ms );
+#else
+			std::this_thread::sleep_for( sleep );
+#endif
+		}
+	}
+
+	/* Hold each frame back until 1/MaxFPS has passed since the previous one. */
+	void PaceFrame()
+	{
+		int iMaxFPS = g_iMaxFPS.Get();
+		if( iMaxFPS <= 0 || !HOOKS->AppHasFocus() ) // unfocused, we already sleep below
+		{
+			g_bPacingFrames = false;
+			return;
+		}
+		iMaxFPS = std::max( iMaxFPS, 10 );
+
+		const FrameClock::duration period = std::chrono::duration_cast<FrameClock::duration>(
+			std::chrono::duration<double>(1.0 / iMaxFPS) );
+		/* A frame that comes late (a slow frame, a loading screen) starts the
+		 * count over, instead of rushing the next ones out to catch up: that
+		 * would make frames uneven. Small lateness is tolerated, so the rate
+		 * stays exact. */
+		const FrameClock::duration tolerance = std::chrono::microseconds(500);
+		const FrameClock::time_point now = FrameClock::now();
+		if( !g_bPacingFrames || now > g_NextFrameAt + tolerance )
+			g_NextFrameAt = now;
+		else
+			WaitUntil( g_NextFrameAt );
+
+		/* Step from the deadline, not from now, so the rate doesn't drift. */
+		g_NextFrameAt += period;
+		g_bPacingFrames = true;
+	}
+}
 
 static const char *RagePixelFormatNames[] = {
 	"RGBA8",
@@ -188,6 +284,12 @@ bool RageDisplay::BeginFrame()
 void RageDisplay::EndFrame()
 {
 	ProcessStatsOnFlip();
+
+	/* Pace here, after the renderer has presented and finished the frame,
+	 * rather than before presenting: how long presenting takes varies (with
+	 * OpenGL, glFinish waits for the compositor), and waiting after it
+	 * absorbs that, so each frame's update starts at an even interval. */
+	PaceFrame();
 }
 
 void RageDisplay::BeginConcurrentRendering()
