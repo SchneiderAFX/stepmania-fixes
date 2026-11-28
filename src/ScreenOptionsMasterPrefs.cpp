@@ -655,7 +655,8 @@ static void RefreshRate( int &sel, bool ToSel, const ConfOption *pConfOption )
 
 static void MaxFPS( int &sel, bool ToSel, const ConfOption *pConfOption )
 {
-	const int mapping[] = { 0,30,60,75,90,120,144,165,240,360 };
+	// -1: match the monitor's refresh rate; 0: unlimited.
+	const int mapping[] = { -1,30,60,75,90,120,144,165,240,360,0 };
 	MoveMap( sel, pConfOption, ToSel, mapping, ARRAYLEN(mapping) );
 }
 
@@ -931,7 +932,7 @@ static void InitializeConfOptions()
 	g_ConfOptions.back().m_iEffects = OPT_APPLY_GRAPHICS;
 	ADD( ConfOption( "Vsync",			MovePref<bool>,		"No", "Yes" ) );
 	g_ConfOptions.back().m_iEffects = OPT_APPLY_GRAPHICS;
-	ADD( ConfOption( "MaxFPS",			MaxFPS,			"Off","|30","|60","|75","|90","|120","|144","|165","|240","|360" ) );
+	ADD( ConfOption( "MaxFPS",			MaxFPS,			"Monitor","|30","|60","|75","|90","|120","|144","|165","|240","|360","Unlimited" ) );
 	ADD( ConfOption( "FastNoteRendering", MovePref<bool>, "Off", "On"));
 	ADD( ConfOption( "ShowStats",			MovePref<bool>,		"Off","On" ) );
 	ADD( ConfOption( "ShowBanners",			MovePref<bool>,		"Off","On" ) );

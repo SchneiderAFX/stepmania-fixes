@@ -24,6 +24,8 @@
 
 #if defined(_WIN32)
 #include <windows.h> // high resolution waitable timer for MaxFPS
+#include <dwmapi.h> // DWM_TIMING_INFO; dwmapi.dll itself is loaded at run time
+#include "archutils/Win32/GraphicsWindow.h"
 #endif
 
 
@@ -59,17 +61,160 @@ RageDisplay*		DISPLAY	= nullptr; // global and accessible from anywhere in our p
 
 Preference<bool>  LOG_FPS( "LogFPS", false );
 Preference<float> g_fFrameLimitPercent( "FrameLimitPercent", 0.0f );
-/* Most frames per second to draw, with or without vsync; 0 means no limit.
- * Unlike FrameLimitPercent, this is a number of frames, not a fraction of the
- * refresh rate. Input is read on its own thread and timestamped, so limiting
- * the frame rate doesn't change how steps are judged. */
-Preference<int> g_iMaxFPS( "MaxFPS", 0 );
+/* Most frames per second to draw, with or without vsync. -1 (the default)
+ * matches the display's refresh rate, one frame per refresh, without vsync's
+ * wait; 0 means no limit. Unlike FrameLimitPercent, this is a number of
+ * frames, not a fraction of the refresh rate. Input is read on its own thread
+ * and timestamped, so limiting the frame rate doesn't change how steps are
+ * judged. */
+Preference<int> g_iMaxFPS( "MaxFPS", -1 );
 
 namespace
 {
 	using FrameClock = std::chrono::steady_clock;
 	FrameClock::time_point g_NextFrameAt;
 	bool g_bPacingFrames = false;
+
+	/* The display's refresh timing, for MaxFPS's "match the display" setting. */
+	struct RefreshTiming
+	{
+		FrameClock::duration period{};
+		/* A recent vblank, when the platform tells: frames can then be lined
+		 * up with the refreshes, not only come at the same rate. */
+		bool bHaveVBlank = false;
+		FrameClock::time_point vblank;
+	};
+
+	FrameClock::duration SecondsToDuration( double fSeconds )
+	{
+		return std::chrono::duration_cast<FrameClock::duration>( std::chrono::duration<double>(fSeconds) );
+	}
+
+#if defined(_WIN32)
+	/* Ask the desktop compositor (DWM) for the real refresh timing. Display
+	 * modes round the rate to whole hertz (143.98 Hz reads as 143 or 144), and
+	 * that difference adds up to a repeated or skipped frame every few seconds.
+	 * Returns false where DWM can't tell (Vista with composition off, or no
+	 * dwmapi.dll); the display mode's rate is used then. */
+	bool GetDwmRefreshTiming( RefreshTiming &out )
+	{
+		typedef HRESULT (WINAPI *GetTimingInfoFn)( HWND, DWM_TIMING_INFO * );
+		static const GetTimingInfoFn pGetTimingInfo = [] {
+			HMODULE hDwm = LoadLibraryW( L"dwmapi.dll" );
+			return hDwm != nullptr?
+				reinterpret_cast<GetTimingInfoFn>( GetProcAddress(hDwm, "DwmGetCompositionTimingInfo") ): nullptr;
+		}();
+		if( pGetTimingInfo == nullptr )
+			return false;
+
+		DWM_TIMING_INFO info;
+		ZeroMemory( &info, sizeof(info) );
+		info.cbSize = sizeof(info);
+		// Windows 8.1 and newer only accept a null window here.
+		if( FAILED(pGetTimingInfo(nullptr, &info)) )
+			return false;
+
+		LARGE_INTEGER freq, counter;
+		if( !QueryPerformanceFrequency(&freq) || freq.QuadPart <= 0 || !QueryPerformanceCounter(&counter) )
+			return false;
+		const FrameClock::time_point now = FrameClock::now();
+
+		const double fPeriod = double( info.qpcRefreshPeriod ) / double( freq.QuadPart );
+		if( !(fPeriod >= 1.0/1000 && fPeriod <= 1.0/20) )
+			return false;
+		out.period = SecondsToDuration( fPeriod );
+
+		/* qpcVBlank is in QueryPerformanceCounter time; carry it over to
+		 * FrameClock through the current time of both. */
+		const double fSinceVBlank = double( LONGLONG(counter.QuadPart) - LONGLONG(info.qpcVBlank) ) / double( freq.QuadPart );
+		out.bHaveVBlank = info.qpcVBlank != 0 && std::abs( fSinceVBlank ) < 1.0;
+		out.vblank = now - SecondsToDuration( fSinceVBlank );
+		return true;
+	}
+
+	/* Refresh rate of the monitor the game window is on, in whole hertz, or 0
+	 * if Windows doesn't say. The display mode's rate is the primary monitor's,
+	 * and so is DWM's timing; with monitors at different rates (a 60 Hz primary
+	 * and the game on a 144 Hz one) both would be wrong. */
+	int GetWindowMonitorRate()
+	{
+		HMONITOR hMonitor = MonitorFromWindow( GraphicsWindow::GetHwnd(), MONITOR_DEFAULTTOPRIMARY );
+		/* Looking the mode up can take a moment: only do it when the window
+		 * moves to another monitor. */
+		static HMONITOR hLastMonitor = nullptr;
+		static int iLastRate = 0;
+		if( hMonitor == hLastMonitor )
+			return iLastRate;
+		hLastMonitor = hMonitor;
+		iLastRate = 0;
+
+		MONITORINFOEXW info;
+		ZeroMemory( &info, sizeof(info) );
+		info.cbSize = sizeof(info);
+		if( hMonitor == nullptr || !GetMonitorInfoW(hMonitor, &info) )
+			return iLastRate;
+		DEVMODEW dm;
+		ZeroMemory( &dm, sizeof(dm) );
+		dm.dmSize = sizeof(dm);
+		// 0 and 1 mean "the hardware's default rate": unknown.
+		if( EnumDisplaySettingsW(info.szDevice, ENUM_CURRENT_SETTINGS, &dm) && dm.dmDisplayFrequency > 1 )
+			iLastRate = int( dm.dmDisplayFrequency );
+		return iLastRate;
+	}
+#endif
+
+	RefreshTiming g_Refresh;
+	FrameClock::time_point g_RefreshCheckedAt;
+	bool g_bRefreshChecked = false;
+
+	const RefreshTiming &GetRefreshTiming( int iModeRate )
+	{
+		/* Asking again now and then keeps the frames lined up with the vblanks
+		 * (the two clocks drift apart a little) and notices when the window
+		 * moves to another display. */
+		const FrameClock::time_point now = FrameClock::now();
+		if( g_bRefreshChecked && now - g_RefreshCheckedAt < std::chrono::milliseconds(500) )
+			return g_Refresh;
+		g_bRefreshChecked = true;
+		g_RefreshCheckedAt = now;
+
+		RefreshTiming t;
+		RString sSource;
+#if defined(_WIN32)
+		const int iWindowRate = GetWindowMonitorRate();
+		if( iWindowRate > 0 )
+			iModeRate = iWindowRate;
+		/* DWM's rate is exact (143.98) where the mode's is whole hertz (143 or
+		 * 144); more than 2 Hz apart, they're about different monitors. */
+		if( GetDwmRefreshTiming(t) && (iWindowRate == 0 ||
+			std::abs(1.0 / std::chrono::duration<double>(t.period).count() - iWindowRate) < 2.0) )
+			sSource = t.bHaveVBlank? "the compositor, lined up with vblank": "the compositor";
+		else
+#endif
+		{
+			t = RefreshTiming();
+			/* The display mode's rate: whole hertz, but there on every
+			 * platform. 0 and 1 mean "the default rate", so assume 60. */
+			const bool bKnown = iModeRate >= 20 && iModeRate <= 1000;
+			t.period = SecondsToDuration( 1.0 / (bKnown? iModeRate: 60) );
+			sSource = bKnown? "the display mode": "a guess (the display mode doesn't say)";
+		}
+
+		/* Log when the source or the rate changes, not every check. */
+		static RString sLoggedSource;
+		static double fLoggedHz = 0;
+		const double fHz = 1.0 / std::chrono::duration<double>( t.period ).count();
+		/* DWM measures the rate, so it wavers a little (143.98, 144.00). */
+		if( sSource != sLoggedSource || std::abs(fHz - fLoggedHz) > 0.1 )
+		{
+			LOG->Info( "MaxFPS: matching the display at %.3f Hz, from %s", fHz, sSource.c_str() );
+			sLoggedSource = sSource;
+			fLoggedHz = fHz;
+		}
+
+		g_Refresh = t;
+		return g_Refresh;
+	}
 
 	/* Wait until tp: sleep for most of the time, then spin for the last part,
 	 * because sleeping alone can wake up a millisecond or two late. The spin
@@ -120,19 +265,9 @@ namespace
 		}
 	}
 
-	/* Hold each frame back until 1/MaxFPS has passed since the previous one. */
-	void PaceFrame()
+	/* Hold each frame back until period has passed since the previous one. */
+	void PaceFixed( FrameClock::duration period )
 	{
-		int iMaxFPS = g_iMaxFPS.Get();
-		if( iMaxFPS <= 0 || !HOOKS->AppHasFocus() ) // unfocused, we already sleep below
-		{
-			g_bPacingFrames = false;
-			return;
-		}
-		iMaxFPS = std::max( iMaxFPS, 10 );
-
-		const FrameClock::duration period = std::chrono::duration_cast<FrameClock::duration>(
-			std::chrono::duration<double>(1.0 / iMaxFPS) );
 		/* A frame that comes late (a slow frame, a loading screen) starts the
 		 * count over, instead of rushing the next ones out to catch up: that
 		 * would make frames uneven. Small lateness is tolerated, so the rate
@@ -147,6 +282,95 @@ namespace
 		/* Step from the deadline, not from now, so the rate doesn't drift. */
 		g_NextFrameAt += period;
 		g_bPacingFrames = true;
+	}
+
+	bool g_bPacingToVBlank = false;
+	FrameClock::time_point g_LastWake; // when the frame now ending started
+	FrameClock::duration g_FrameWork{}; // how long a frame takes, from waking up to here
+
+	/* One frame per refresh, each presented a little before a vblank. Without
+	 * vsync nothing makes a frame wait for the display, so frames come at a
+	 * steady phase of the refresh instead of drifting through it: every
+	 * refresh gets exactly one new frame, none repeated or skipped. */
+	void PaceToVBlank( const RefreshTiming &t )
+	{
+		const FrameClock::duration period = t.period;
+		const FrameClock::time_point now = FrameClock::now();
+
+		/* Take the slowest recent frame: rise at once, fall slowly, so one
+		 * quick frame doesn't move the timing. A slow one (loading) counts as
+		 * one refresh, so the estimate comes back down in a few dozen frames. */
+		if( g_bPacingToVBlank )
+		{
+			const FrameClock::duration work = std::min( FrameClock::duration(now - g_LastWake), period );
+			if( work > g_FrameWork )
+				g_FrameWork = work;
+			else
+				g_FrameWork -= (g_FrameWork - work) / 32;
+		}
+		else
+			g_FrameWork = period / 4;
+
+		/* Aim to present a quarter of a refresh before the vblank: late enough
+		 * that what's shown is recent, early enough that a slower frame still
+		 * makes it in time (one that doesn't shows a refresh late, which looks
+		 * like a stutter). Wake up the time a frame takes before that. */
+		const FrameClock::duration work = std::min( g_FrameWork, period / 2 );
+		const FrameClock::time_point base = t.vblank + (period * 3 / 4 - work);
+
+		/* Never wake twice for the same refresh. */
+		FrameClock::time_point earliest = now;
+		if( g_bPacingToVBlank && g_LastWake + period / 2 > earliest )
+			earliest = g_LastWake + period / 2;
+
+		/* The first base + k * period at or after earliest. */
+		const long long iSince = (earliest - base).count(), iPeriod = period.count();
+		const long long k = iSince >= 0? (iSince + iPeriod - 1) / iPeriod: -(-iSince / iPeriod);
+		WaitUntil( base + period * k );
+
+		g_LastWake = FrameClock::now();
+		g_bPacingToVBlank = true;
+	}
+
+	/* Hold each frame back as MaxFPS says. */
+	void PaceFrame( bool bVsync, int iModeRate )
+	{
+		const int iMaxFPS = g_iMaxFPS.Get();
+		bool bPaced = false, bPacedToVBlank = false;
+
+		if( iMaxFPS == 0 || !HOOKS->AppHasFocus() ) // unfocused, we already sleep below
+		{
+		}
+		else if( iMaxFPS < 0 )
+		{
+			/* Vsync already holds each frame for the display's refresh. */
+			if( !bVsync )
+			{
+				const RefreshTiming &t = GetRefreshTiming( iModeRate );
+				if( t.bHaveVBlank )
+				{
+					PaceToVBlank( t );
+					bPacedToVBlank = true;
+				}
+				else
+				{
+					// Only the rate is known: a fixed limit at that rate.
+					PaceFixed( t.period );
+					bPaced = true;
+				}
+			}
+		}
+		else
+		{
+			PaceFixed( SecondsToDuration(1.0 / std::max(iMaxFPS, 10)) );
+			bPaced = true;
+		}
+
+		/* Whichever isn't running starts over the next time it's used. */
+		if( !bPaced )
+			g_bPacingFrames = false;
+		if( !bPacedToVBlank )
+			g_bPacingToVBlank = false;
 	}
 }
 
@@ -289,7 +513,8 @@ void RageDisplay::EndFrame()
 	 * rather than before presenting: how long presenting takes varies (with
 	 * OpenGL, glFinish waits for the compositor), and waiting after it
 	 * absorbs that, so each frame's update starts at an even interval. */
-	PaceFrame();
+	const ActualVideoModeParams params = GetActualVideoModeParams();
+	PaceFrame( params.vsync, params.rate );
 }
 
 void RageDisplay::BeginConcurrentRendering()

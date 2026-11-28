@@ -4615,7 +4615,7 @@ prev_note_name, succeeded = options:NoteSkin("cel")
 <Class name='PrefsManager'>
 	<Description>
 		This singleton is accessible to Lua via <code>PREFSMAN</code>.<br />
-		<code>MaxFPS</code> (int, default 0) limits the frame rate without depending on Vsync. 0 means no limit; values below 10 are raised to 10. The limit doesn't apply while the game window isn't focused. The <code>MaxFPS</code> ConfOption offers Off, 30, 60, 75, 90, 120, 144, 165, 240 and 360 for an options screen row (<code>conf,MaxFPS</code>).<br />
+		<code>MaxFPS</code> (int, default -1) limits the frame rate without depending on Vsync. -1 matches the monitor's refresh rate: one frame per refresh, lined up with the vblanks where the platform reports them (on Windows, from the desktop compositor), otherwise at the display mode's rate; with Vsync on it does nothing, since Vsync already waits for each refresh. 0 means no limit; other values below 10 are raised to 10. The limit doesn't apply while the game window isn't focused. The <code>MaxFPS</code> ConfOption offers Monitor, 30, 60, 75, 90, 120, 144, 165, 240, 360 and Unlimited for an options screen row (<code>conf,MaxFPS</code>).<br />
 		Not every version of StepMania has this preference. Elsewhere, <code>GetPreference</code> and <code>SetPreference</code> report an "unknown preference" script error and a <code>conf,MaxFPS</code> row is reported as an invalid Conf type, so check that it exists first:
 <pre><code>
 if PREFSMAN:PreferenceExists("MaxFPS") then
