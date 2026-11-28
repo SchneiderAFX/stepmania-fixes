@@ -461,6 +461,23 @@ static void MakeCrashReport( const CompleteCrashData &Data, RString &sOut )
 			"--------------------------------------\n\n",
 			(std::string(PRODUCT_FAMILY) + product_version).c_str(), ::sm_version_git_hash, version_date, version_time );
 
+	/* The exe's link time and size, the way a symbol store names them: they tell
+	 * which build's .pdb turns the addresses below into file:line. Every link of
+	 * the same version has its own, unlike the version above. The crash handler
+	 * runs the same exe as the game, so its own headers are the game's. */
+	{
+		const BYTE *pBase = reinterpret_cast<const BYTE *>( GetModuleHandle(nullptr) );
+		const IMAGE_DOS_HEADER *pDos = reinterpret_cast<const IMAGE_DOS_HEADER *>( pBase );
+		if( pDos != nullptr && pDos->e_magic == IMAGE_DOS_SIGNATURE )
+		{
+			const IMAGE_NT_HEADERS *pNt = reinterpret_cast<const IMAGE_NT_HEADERS *>( pBase + pDos->e_lfanew );
+			if( pNt->Signature == IMAGE_NT_SIGNATURE )
+				sOut += ssprintf( "Image id: %08lX%lx\n\n",
+					static_cast<unsigned long>(pNt->FileHeader.TimeDateStamp),
+					static_cast<unsigned long>(pNt->OptionalHeader.SizeOfImage) );
+		}
+	}
+
 	sOut += ssprintf( "Crash reason: %s\n", Data.m_CrashInfo.m_CrashReason );
 	sOut += ssprintf( "\n" );
 
