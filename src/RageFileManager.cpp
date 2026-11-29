@@ -1253,6 +1253,9 @@ unsigned int GetHashForDirectory( const RString &sDir )
 	for( unsigned i=0; i<arrayFiles.size(); i++ )
 	{
 		const RString sFilePath = sDir + arrayFiles[i];
+		// Include the file name so renaming/replacing a file (e.g. .sm -> .ssc) that keeps
+		// the same size and mtime still changes the directory hash.
+		hash += GetHashForString( arrayFiles[i] );
 		hash += GetHashForFile( sFilePath );
 	}
 
