@@ -463,6 +463,40 @@ protected:
 
 extern RageDisplay*		DISPLAY;	// global and accessible from anywhere in our program
 
+/* Where the time of each frame goes, for the frame graph (ScreenStatsOverlay,
+ * preference ShowFrameGraph). The game loop and the renderers mark where each
+ * part of a frame starts. Only the main thread's marks count: loading screens
+ * draw from another thread while the main one is busy loading, and that time
+ * shows as one long update. A renderer that doesn't mark the present counts
+ * it as drawing. */
+namespace FrameTiming
+{
+	enum Phase
+	{
+		Phase_Update,	// input, game logic, Lua, loading screens
+		Phase_Draw,	// sending the frame to the renderer
+		Phase_Present,	// presenting it (and, with OpenGL, waiting for the GPU)
+		Phase_Wait,	// MaxFPS holding the frame back
+		NUM_Phase
+	};
+	struct Sample
+	{
+		float fSeconds[NUM_Phase];
+		float Total() const;
+	};
+	const int NUM_SAMPLES = 240;
+
+	void MarkUpdate(); // the start of a frame, and so the end of the last one
+	void MarkDraw();
+	void MarkPresent();
+	void MarkWait();
+
+	// Copies the last frames (at most iMax), oldest first; returns how many.
+	int GetSamples( Sample *pOut, int iMax );
+	// How long a frame is meant to take: MaxFPS's limit, or else one refresh.
+	float GetTargetSeconds();
+}
+
 #endif
 /*
  * Copyright (c) 2001-2004 Chris Danford, Glenn Maynard

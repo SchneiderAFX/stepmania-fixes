@@ -489,8 +489,89 @@ void FilenameDB::DelFile( const RString &sPath )
 	m_Mutex.Unlock(); /* locked by GetFileSet */
 }
 
-void FilenameDB::FlushDirCache( const RString & /* sDir */ )
+/* A directory as a key of dirs, for comparing: lowercase, forward slashes,
+ * starting and ending with a slash ("Songs\Foo" -> "/songs/foo/"). The keys
+ * themselves don't always have the slashes: "/songs" and "/songs/" can both
+ * be cached. */
+static RString DirCacheKey( const RString &sDir )
 {
+	RString s = sDir;
+	s.Replace( "\\", "/" );
+	s.Replace( "//", "/" );
+	s.MakeLower();
+	if( s.empty() || s[0] != '/' )
+		s = "/" + s;
+	if( s[s.size()-1] != '/' )
+		s += "/";
+	return s;
+}
+
+void FilenameDB::FlushDirCache( const RString &sDir )
+{
+	/* Flush only sDir: the directory, everything below it, and the directories
+	 * above it (one of them may be new, and then its parent's listing is
+	 * stale). Everything else stays cached: emptying the whole cache made the
+	 * next access list every directory again (all of Songs), which saving a
+	 * profile or a screenshot did after every song. */
+	const RString sTarget = DirCacheKey( sDir );
+	if( sTarget != "/" )
+	{
+		std::set<RString> asAncestors;
+		for( RString s = Dirname(sTarget); s != "./" && s != "/"; s = Dirname(s) )
+			asAncestors.insert( s );
+		asAncestors.insert( "/" );
+
+		m_Mutex.Lock();
+
+		std::vector<FileSet *> apRemoved;
+		for( std::map<RString, FileSet *>::iterator it = dirs.begin(); it != dirs.end(); )
+		{
+			const RString sKey = DirCacheKey( it->first );
+			const bool bFlush = sKey.compare( 0, sTarget.size(), sTarget ) == 0 || asAncestors.count( sKey ) != 0;
+			if( !bFlush )
+			{
+				++it;
+				continue;
+			}
+			apRemoved.push_back( it->second );
+			dirs.erase( it++ );
+		}
+
+		/* A FileSet being filled belongs to the thread filling it until it's
+		 * done: wait for all of them. Waiting unlocks m_Mutex, but these are
+		 * out of dirs already, so nobody else can find them. */
+		for( FileSet *pFileSet: apRemoved )
+			while( !pFileSet->m_bFilled )
+				m_Mutex.Wait();
+
+		/* Now no one can point at them anymore: clear the parents' dirp
+		 * pointers to them (DelFileSet does this for one set; one pass for
+		 * all of them is much cheaper), then delete them. */
+		if( !apRemoved.empty() )
+		{
+			const std::set<const FileSet *> removed( apRemoved.begin(), apRemoved.end() );
+			for( std::map<RString, FileSet *>::iterator it = dirs.begin(); it != dirs.end(); ++it )
+			{
+				for( std::set<File>::iterator f = it->second->files.begin(); f != it->second->files.end(); ++f )
+				{
+					File &ff = const_cast<File &>( *f );
+					if( ff.dirp != nullptr && removed.count(ff.dirp) != 0 )
+						ff.dirp = nullptr;
+				}
+			}
+			for( FileSet *pFileSet: apRemoved )
+				delete pFileSet;
+		}
+
+		const std::size_t iKept = dirs.size();
+		m_Mutex.Unlock();
+		if( LOG )
+			LOG->Trace( "FlushDirCache(%s): flushed %i cached directories, kept %i",
+				sDir.c_str(), int(apRemoved.size()), int(iKept) );
+		return;
+	}
+
+	/* The root, or no directory given: flush everything. */
 	FileSet *pFileSet = nullptr;
 	m_Mutex.Lock();
 
@@ -512,41 +593,7 @@ void FilenameDB::FlushDirCache( const RString & /* sDir */ )
 		delete pFileSet;
 	}
 
-#if 0
-	/* XXX: This is tricky, we want to flush all of the subdirectories of
-	 * sDir, but once we unlock the mutex, we basically have to start over.
-	 * It's just an optimization though, so it can wait. */
-	{
-		if( it != dirs.end() )
-		{
-			pFileSet = it->second;
-			dirs.erase( it );
-			while( !pFileSet->m_bFilled )
-				m_Mutex.Wait();
-			delete pFileSet;
-
-			if( sDir != "/" )
-			{
-				RString sParent = Dirname( sDir );
-				if( sParent == "./" )
-					sParent = "";
-				sParent.MakeLower();
-				it = dirs.find( sParent );
-				if( it != dirs.end() )
-				{
-					FileSet *pParent = it->second;
-					std::set<File>::iterator fileit = pParent->files.find( File(Basename(sDir)) );
-					if( fileit != pParent->files.end() )
-						fileit->dirp = nullptr;
-				}
-			}
-		}
-		else
-		{
-			LOG->Warn( "Trying to flush an unknown directory %s.", sDir.c_str() );
-		}
-#endif
-		m_Mutex.Unlock();
+	m_Mutex.Unlock();
 }
 
 const File *FilenameDB::GetFile( const RString &sPath )

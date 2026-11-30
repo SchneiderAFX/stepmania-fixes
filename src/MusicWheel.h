@@ -9,6 +9,7 @@
 #include "ThemeMetric.h"
 #include "WheelBase.h"
 
+#include <map>
 #include <vector>
 
 
@@ -72,6 +73,11 @@ protected:
 	// How long the wheel has stood still, and the song whose images were last requested.
 	float m_fSettledSeconds = 0;
 	const Song *m_pPrefetchedSong = nullptr;
+	/* The image paths of each song, as PrefetchItemImages asks for them: working
+	 * them out checks the disk (5 per song, 45 songs per wheel move, ~4 ms),
+	 * and they don't change while the screen is up. Emptied in BeginScreen. */
+	struct SongImagePaths { RString sJacket, sBanner, sBackground, sCDImage, sDisc; };
+	std::map<const Song *, SongImagePaths> m_SongImagePaths;
 
 	std::vector<MusicWheelItemData *> & getWheelItemsData(SortOrder so);
 	void readyWheelItemsData(SortOrder so);

@@ -411,6 +411,71 @@ int MovieDecoder_FFMpeg::DecodePacketInBuffer(FrameHolder& holder) {
 	return 0; /* packet done */
 }
 
+RageSurface* MovieDecoder_FFMpeg::LoadFirstFrame(const RString& sPath, RString& sError)
+{
+	MovieDecoder_FFMpeg decoder;
+	// Close (the format context) on every way out; the destructor frees the rest.
+	struct CloseOnExit {
+		MovieDecoder_FFMpeg& d;
+		~CloseOnExit() { d.Close(); }
+	} close_on_exit{ decoder };
+	sError = decoder.Open(sPath);
+	if (!sError.empty()) {
+		return nullptr;
+	}
+
+	/* Decode until there is a picture. A few packets may carry no picture of
+	 * their own (or fail to decode); give up after a reasonable number. */
+	bool have_frame = false;
+	for (int i = 0; i < 300 && !have_frame; ++i)
+	{
+		const int status = decoder.DecodeNextFrame();
+		if (status < 0 || decoder.reached_end_) {
+			break;
+		}
+		while (!decoder.frame_queue_.empty() && !decoder.frame_queue_.front()->decoded) {
+			decoder.frame_queue_.pop_front();
+		}
+		have_frame = !decoder.frame_queue_.empty();
+	}
+	if (!have_frame) {
+		sError = "no picture could be decoded";
+		return nullptr;
+	}
+
+	/* RGBA bytes in memory: as 32-bit pixels on a little-endian CPU, R is the
+	 * low byte. GetFrame converts to av_pixel_format_ with swscale, which
+	 * doesn't need the display (CreateCompatibleSurface does). */
+	const int width = decoder.GetWidth(), height = decoder.GetHeight();
+	if (width <= 0 || height <= 0) {
+		sError = "the movie has no size";
+		return nullptr;
+	}
+	RageSurface* pSurface = CreateSurface(width, height, 32, 0x000000FF, 0x0000FF00, 0x00FF0000, 0xFF000000);
+	decoder.av_pixel_format_ = avcodec::AV_PIX_FMT_RGBA;
+	if (decoder.av_sws_context_ == nullptr)
+	{
+		// GetFrame would make it, but would only warn if it can't.
+		decoder.av_sws_context_ = avcodec::sws_getCachedContext(nullptr,
+			width, height, decoder.av_stream_codec_->pix_fmt,
+			width, height, decoder.av_pixel_format_,
+			kSwsFlags, nullptr, nullptr, nullptr);
+		if (decoder.av_sws_context_ == nullptr)
+		{
+			delete pSurface;
+			sError = "its pictures can't be converted";
+			return nullptr;
+		}
+	}
+	decoder.GetFrame(pSurface);
+	return pSurface;
+}
+
+RageSurface* RageMovieTexture_LoadFirstFrame(const RString& sPath, RString& sError)
+{
+	return MovieDecoder_FFMpeg::LoadFirstFrame(sPath, sError);
+}
+
 bool MovieDecoder_FFMpeg::SkipNextFrame() {
 	std::lock_guard<std::mutex> lock(queue_mutex_);
 	if (frame_queue_.empty()) {

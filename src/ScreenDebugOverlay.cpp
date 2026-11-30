@@ -561,6 +561,8 @@ static LocalizedString HALT			( "ScreenDebugOverlay", "Halt" );
 static LocalizedString LIGHTS_DEBUG	( "ScreenDebugOverlay", "Lights Debug" );
 static LocalizedString MONKEY_INPUT	( "ScreenDebugOverlay", "Monkey Input" );
 static LocalizedString RENDERING_STATS	( "ScreenDebugOverlay", "Rendering Stats" );
+static LocalizedString STATS_AND_GRAPH	( "ScreenDebugOverlay", "on + graph" );
+static LocalizedString GRAPH_ONLY	( "ScreenDebugOverlay", "graph" );
 static LocalizedString VSYNC			( "ScreenDebugOverlay", "Vsync" );
 static LocalizedString MULTITEXTURE	( "ScreenDebugOverlay", "Multitexture" );
 static LocalizedString SCREEN_TEST_MODE	( "ScreenDebugOverlay", "Screen Test Mode" );
@@ -778,13 +780,38 @@ class DebugLineMonkeyInput : public IDebugLine
 	}
 };
 
+/* Cycles off -> stats -> stats and the frame graph -> off. The two stay
+ * separate preferences (ShowStats, ShowFrameGraph), so a theme or another
+ * build that only knows ShowStats keeps working. */
 class DebugLineStats : public IDebugLine
 {
 	virtual RString GetDisplayTitle() { return RENDERING_STATS.GetValue(); }
-	virtual bool IsEnabled() { return PREFSMAN->m_bShowStats.Get(); }
+	virtual RString GetDisplayValue()
+	{
+		const bool bStats = PREFSMAN->m_bShowStats.Get(), bGraph = PREFSMAN->m_bShowFrameGraph.Get();
+		if( bStats && bGraph )
+			return STATS_AND_GRAPH.GetValue();
+		if( bGraph ) // only the graph, set in Preferences.ini
+			return GRAPH_ONLY.GetValue();
+		return bStats? ON.GetValue():OFF.GetValue();
+	}
+	virtual bool IsEnabled() { return PREFSMAN->m_bShowStats.Get() || PREFSMAN->m_bShowFrameGraph.Get(); }
 	virtual void DoAndLog( RString &sMessageOut )
 	{
-		PREFSMAN->m_bShowStats.Set( !PREFSMAN->m_bShowStats );
+		const bool bStats = PREFSMAN->m_bShowStats.Get(), bGraph = PREFSMAN->m_bShowFrameGraph.Get();
+		if( !bStats && !bGraph )
+		{
+			PREFSMAN->m_bShowStats.Set( true );
+		}
+		else if( bStats && !bGraph )
+		{
+			PREFSMAN->m_bShowFrameGraph.Set( true );
+		}
+		else
+		{
+			PREFSMAN->m_bShowStats.Set( false );
+			PREFSMAN->m_bShowFrameGraph.Set( false );
+		}
 		IDebugLine::DoAndLog( sMessageOut );
 	}
 };

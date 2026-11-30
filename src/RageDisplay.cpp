@@ -18,6 +18,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <atomic>
 #include <cstdint>
 #include <thread>
 #include <vector>
@@ -74,6 +75,8 @@ namespace
 	using FrameClock = std::chrono::steady_clock;
 	FrameClock::time_point g_NextFrameAt;
 	bool g_bPacingFrames = false;
+	/* How long a frame is meant to take, for the frame graph. */
+	float g_fTargetSeconds = 1.0f / 60;
 
 	/* The display's refresh timing, for MaxFPS's "match the display" setting. */
 	struct RefreshTiming
@@ -337,6 +340,8 @@ namespace
 	{
 		const int iMaxFPS = g_iMaxFPS.Get();
 		bool bPaced = false, bPacedToVBlank = false;
+		if( iModeRate > 0 )
+			g_fTargetSeconds = 1.0f / iModeRate;
 
 		if( iMaxFPS == 0 || !HOOKS->AppHasFocus() ) // unfocused, we already sleep below
 		{
@@ -347,6 +352,7 @@ namespace
 			if( !bVsync )
 			{
 				const RefreshTiming &t = GetRefreshTiming( iModeRate );
+				g_fTargetSeconds = std::chrono::duration<float>( t.period ).count();
 				if( t.bHaveVBlank )
 				{
 					PaceToVBlank( t );
@@ -362,6 +368,7 @@ namespace
 		}
 		else
 		{
+			g_fTargetSeconds = 1.0f / std::max( iMaxFPS, 10 );
 			PaceFixed( SecondsToDuration(1.0 / std::max(iMaxFPS, 10)) );
 			bPaced = true;
 		}
@@ -372,6 +379,100 @@ namespace
 		if( !bPacedToVBlank )
 			g_bPacingToVBlank = false;
 	}
+}
+
+namespace
+{
+	/* FrameTiming: the start of each part of the frame now running, and the
+	 * last frames. Only touched from the main thread (see OnFrameThread). */
+	std::thread::id g_FrameThread;
+	std::atomic<bool> g_bHaveFrameThread{false};
+	FrameClock::time_point g_PhaseStart[FrameTiming::NUM_Phase];
+	bool g_bPhaseMarked[FrameTiming::NUM_Phase] = {};
+	FrameTiming::Sample g_FrameSamples[FrameTiming::NUM_SAMPLES];
+	int g_iNextFrameSample = 0, g_iNumFrameSamples = 0;
+
+	bool OnFrameThread()
+	{
+		return g_bHaveFrameThread.load( std::memory_order_acquire ) && std::this_thread::get_id() == g_FrameThread;
+	}
+
+	void MarkPhase( FrameTiming::Phase p )
+	{
+		// before the first frame there is nothing to add the time to
+		if( !OnFrameThread() || !g_bPhaseMarked[FrameTiming::Phase_Update] )
+			return;
+		g_PhaseStart[p] = FrameClock::now();
+		g_bPhaseMarked[p] = true;
+	}
+}
+
+float FrameTiming::Sample::Total() const
+{
+	float f = 0;
+	for( float fPhase : fSeconds )
+		f += fPhase;
+	return f;
+}
+
+void FrameTiming::MarkUpdate()
+{
+	/* The game loop's thread is the main thread. */
+	if( !g_bHaveFrameThread.load(std::memory_order_acquire) )
+	{
+		g_FrameThread = std::this_thread::get_id();
+		g_bHaveFrameThread.store( true, std::memory_order_release );
+	}
+	if( !OnFrameThread() )
+		return;
+
+	const FrameClock::time_point now = FrameClock::now();
+	if( g_bPhaseMarked[Phase_Update] )
+	{
+		/* Each part lasts until the next one that started (a part that
+		 * didn't run, say the drawing of a frame that wasn't drawn, is 0). */
+		Sample &sample = g_FrameSamples[g_iNextFrameSample];
+		for( int p = 0; p < NUM_Phase; ++p )
+		{
+			sample.fSeconds[p] = 0;
+			if( !g_bPhaseMarked[p] )
+				continue;
+			FrameClock::time_point end = now;
+			for( int q = p + 1; q < NUM_Phase; ++q )
+			{
+				if( g_bPhaseMarked[q] )
+				{
+					end = g_PhaseStart[q];
+					break;
+				}
+			}
+			sample.fSeconds[p] = std::max( 0.0f, std::chrono::duration<float>(end - g_PhaseStart[p]).count() );
+		}
+		g_iNextFrameSample = (g_iNextFrameSample + 1) % NUM_SAMPLES;
+		g_iNumFrameSamples = std::min( g_iNumFrameSamples + 1, NUM_SAMPLES );
+	}
+
+	for( bool &b : g_bPhaseMarked )
+		b = false;
+	g_PhaseStart[Phase_Update] = now;
+	g_bPhaseMarked[Phase_Update] = true;
+}
+
+void FrameTiming::MarkDraw() { MarkPhase( Phase_Draw ); }
+void FrameTiming::MarkPresent() { MarkPhase( Phase_Present ); }
+void FrameTiming::MarkWait() { MarkPhase( Phase_Wait ); }
+
+int FrameTiming::GetSamples( Sample *pOut, int iMax )
+{
+	const int iCount = std::min( iMax, g_iNumFrameSamples );
+	for( int i = 0; i < iCount; ++i )
+		pOut[i] = g_FrameSamples[(g_iNextFrameSample - iCount + i + NUM_SAMPLES) % NUM_SAMPLES];
+	return iCount;
+}
+
+float FrameTiming::GetTargetSeconds()
+{
+	return g_fTargetSeconds;
 }
 
 static const char *RagePixelFormatNames[] = {
@@ -514,6 +615,7 @@ void RageDisplay::EndFrame()
 	 * OpenGL, glFinish waits for the compositor), and waiting after it
 	 * absorbs that, so each frame's update starts at an even interval. */
 	const ActualVideoModeParams params = GetActualVideoModeParams();
+	FrameTiming::MarkWait();
 	PaceFrame( params.vsync, params.rate );
 }
 

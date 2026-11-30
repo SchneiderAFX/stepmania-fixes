@@ -7,6 +7,12 @@
 
 void ForceToAscii( RString &str );
 
+struct RageSurface;
+/* The first picture of a movie, as a 32-bit RGBA surface the caller deletes,
+ * or nullptr with sError set. Works before the display exists (the image cache
+ * runs while songs load), so a movie banner can be cached like an image. */
+RageSurface *RageMovieTexture_LoadFirstFrame( const RString &sPath, RString &sError );
+
 class RageMovieTexture : public RageTexture
 {
 public:

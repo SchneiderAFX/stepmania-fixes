@@ -5,6 +5,8 @@
 
 #include "RageTexture.h"
 
+#include <string>
+#include <unordered_map>
 #include <vector>
 
 class LoadingWindow;
@@ -30,6 +32,10 @@ public:
 	 * Does nothing unless the cache is loaded on use (see IsLoadedOnUse). */
 	void Prefetch( const std::vector<RString> &vsImagePaths );
 
+	/* Call once per frame, on the main thread: textures given out by
+	 * LoadCachedImage before their image was read get it when it's ready. */
+	void Update();
+
 	void OutputStats() const;
 
 	bool delay_save_cache;
@@ -45,6 +51,11 @@ private:
 	void StopPrefetchThread();
 
 	IniFile ImageData;
+
+	/* The cache file of each source path Prefetch was asked about ("" if it isn't
+	 * cached): looking it up in ImageData for the ~225 paths of each wheel move
+	 * took 2-3 ms. Kept in step with ImageData by ReadFromDisk and CacheImageInternal. */
+	std::unordered_map<std::string, RString> m_CacheFileLookup;
 };
 
 extern ImageCache *IMAGECACHE; // global and accessible from anywhere in our program

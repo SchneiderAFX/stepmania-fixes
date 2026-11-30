@@ -174,6 +174,7 @@ public:
 	Preference<bool>	m_bAllowMultitexture;
 	Preference<bool> m_bFullscreenIsBorderlessWindow;
 	Preference<bool>	m_bShowStats;
+	Preference<bool>	m_bShowFrameGraph;
 	Preference<bool>	m_bShowBanners;
 	Preference<bool>	m_bShowMouseCursor;
 

@@ -175,6 +175,7 @@ PrefsManager::PrefsManager() :
 	m_bAllowMultitexture		( "AllowMultitexture",		true ),
 	m_bFullscreenIsBorderlessWindow( "FullscreenIsBorderlessWindow", true ),
 	m_bShowStats			( "ShowStats",			TRUE_IF_DEBUG),
+	m_bShowFrameGraph		( "ShowFrameGraph",		false ),
 	m_bShowBanners			( "ShowBanners",		true ),
 	m_bShowMouseCursor		( "ShowMouseCursor",		false ),
 

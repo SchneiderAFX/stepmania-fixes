@@ -5,6 +5,9 @@
 #include "RageDisplay.h"
 #include "RageLog.h"
 #include "ScreenDimensions.h"
+#include "ThemeManager.h"
+
+#include <algorithm>
 
 REGISTER_SCREEN_CLASS( ScreenStatsOverlay );
 
@@ -37,6 +40,7 @@ void ScreenStatsOverlay::Init()
 			SKIP_X+SKIP_WIDTH/2, 
 			SKIP_Y+(SKIP_SPACING_Y*NUM_SKIPS_TO_SHOW)/2 + 10
 			);
+		m_rectSkips = rectSkips;
 		m_quadSkipBackground.StretchTo( rectSkips );
 		m_quadSkipBackground.SetDiffuse( RageColor(0,0,0,0.4f) );
 		this->AddChild(&m_quadSkipBackground);
@@ -48,14 +52,49 @@ void ScreenStatsOverlay::Init()
 			 * doesn't obscure something, and it's just a diagnostic. */
 			m_textSkips[i].LoadFromFont( THEME->GetPathF("Common","normal") );
 			m_textSkips[i].SetX( SKIP_X );
-			m_textSkips[i].SetY( 
-				SCALE( i, 0, NUM_SKIPS_TO_SHOW-1, rectSkips.top + 10, rectSkips.bottom - 10 ) 
-				);
+			m_fSkipY[i] = SCALE( i, 0, NUM_SKIPS_TO_SHOW-1, rectSkips.top + 10, rectSkips.bottom - 10 );
+			m_textSkips[i].SetY( m_fSkipY[i] );
 			m_textSkips[i].SetDiffuse( RageColor(1,1,1,0) );
 			m_textSkips[i].SetShadowLength( 0 );
 			this->AddChild( &m_textSkips[i] );
 		}
 	}
+
+	/* The frame graph (preference ShowFrameGraph). It goes in the lower right
+	 * corner, with the skips moved up over it, so the left side (player 1's)
+	 * stays clear. A theme may place it with the metrics FrameGraphX and
+	 * FrameGraphY (its top left) and size it with FrameGraphWidth and
+	 * FrameGraphHeight; the skips then stay where they are. */
+	auto Metric = [this]( const char *sName, float fDefault )
+	{
+		return THEME->HasMetric( m_sName, sName )? THEME->GetMetricF( m_sName, sName ): fDefault;
+	};
+	m_fFrameGraphWidth = Metric( "FrameGraphWidth", 360 );
+	m_fFrameGraphHeight = Metric( "FrameGraphHeight", 60 );
+	m_bFrameGraphFromMetrics = THEME->HasMetric( m_sName, "FrameGraphX" ) && THEME->HasMetric( m_sName, "FrameGraphY" );
+	if( m_bFrameGraphFromMetrics )
+	{
+		const float fGraphX = THEME->GetMetricF( m_sName, "FrameGraphX" );
+		const float fGraphY = THEME->GetMetricF( m_sName, "FrameGraphY" );
+		m_rectFrameGraph = RectF( fGraphX, fGraphY, fGraphX + m_fFrameGraphWidth, fGraphY + m_fFrameGraphHeight );
+	}
+
+	m_quadFrameGraphBackground.SetDiffuse( RageColor(0,0,0,0.85f) );
+	this->AddChild( &m_quadFrameGraphBackground );
+
+	m_FrameGraph.SetGraphSize( m_fFrameGraphWidth, m_fFrameGraphHeight );
+	this->AddChild( &m_FrameGraph );
+
+	m_textFrameGraph.LoadFromFont( THEME->GetPathF("Common","normal") );
+	m_textFrameGraph.SetHorizAlign( align_left );
+	m_textFrameGraph.SetVertAlign( align_bottom );
+	m_textFrameGraph.SetZoom( 0.4f );
+	m_textFrameGraph.SetShadowLength( 0 );
+	this->AddChild( &m_textFrameGraph );
+
+	LayoutFrameGraph();
+
+	m_FrameSamples.resize( FrameTiming::NUM_SAMPLES );
 
 	this->SubscribeToMessage( "ShowStatsChanged" );
 }
@@ -74,13 +113,197 @@ void ScreenStatsOverlay::Update( float fDeltaTime )
 	}
 	bShowStatsWasOn = PREFSMAN->m_bShowStats.Get();
 
-	this->SetVisible( PREFSMAN->m_bShowStats );
-	if( PREFSMAN->m_bShowStats )
+	const bool bShowStats = PREFSMAN->m_bShowStats.Get();
+	const bool bShowFrameGraph = PREFSMAN->m_bShowFrameGraph.Get();
+	this->SetVisible( bShowStats || bShowFrameGraph );
+
+	m_textStats.SetVisible( bShowStats );
+	m_quadSkipBackground.SetVisible( bShowStats );
+	for( BitmapText &text : m_textSkips )
+		text.SetVisible( bShowStats );
+	if( bShowStats )
 	{
 		m_textStats.SetText( DISPLAY->GetStats() );
 		if ( SHOW_SKIPS )
 			UpdateSkips();
 	}
+
+	m_FrameGraph.SetVisible( bShowFrameGraph );
+	m_quadFrameGraphBackground.SetVisible( bShowFrameGraph );
+	m_textFrameGraph.SetVisible( bShowFrameGraph );
+	float fSkipOffsetY = 0;
+	if( bShowFrameGraph )
+	{
+		UpdateFrameGraph();
+		LayoutFrameGraph();
+
+		/* The skips go right over the graph, which takes their corner. */
+		if( SHOW_SKIPS && !m_bFrameGraphFromMetrics )
+		{
+			const float fPanelTop = m_rectFrameGraph.top - std::max( m_textFrameGraph.GetZoomedHeight(), 20.0f ) - 6;
+			fSkipOffsetY = std::min( 0.0f, fPanelTop - 4 - m_rectSkips.bottom );
+		}
+	}
+	if( SHOW_SKIPS )
+		MoveSkips( fSkipOffsetY );
+}
+
+void ScreenStatsOverlay::MoveSkips( float fOffsetY )
+{
+	RectF rect = m_rectSkips;
+	rect.top += fOffsetY;
+	rect.bottom += fOffsetY;
+	m_quadSkipBackground.StretchTo( rect );
+	for( int i = 0; i < NUM_SKIPS_TO_SHOW; ++i )
+		m_textSkips[i].SetY( m_fSkipY[i] + fOffsetY );
+}
+
+void ScreenStatsOverlay::LayoutFrameGraph()
+{
+	// room for the graph's text, above it
+	const float fTextHeight = std::max( m_textFrameGraph.GetZoomedHeight(), 20.0f ) + 2;
+
+	/* The lower right corner, unless the theme placed it. */
+	if( !m_bFrameGraphFromMetrics )
+	{
+		const float fRight = SCREEN_RIGHT - 8, fBottom = SCREEN_BOTTOM - 8;
+		m_rectFrameGraph = RectF( fRight - m_fFrameGraphWidth, fBottom - m_fFrameGraphHeight, fRight, fBottom );
+	}
+
+	/* The text goes above the graph; the background covers both, however
+	 * wide the text is (wider than the graph, it reaches further left). */
+	const float fPanelLeft = std::min( m_rectFrameGraph.left, m_rectFrameGraph.right - m_textFrameGraph.GetZoomedWidth() );
+	m_FrameGraph.SetXY( m_rectFrameGraph.left, m_rectFrameGraph.top );
+	m_textFrameGraph.SetXY( fPanelLeft, m_rectFrameGraph.top - 2 );
+	m_quadFrameGraphBackground.StretchTo( RectF(fPanelLeft - 4, m_rectFrameGraph.top - fTextHeight - 4,
+		m_rectFrameGraph.right + 4, m_rectFrameGraph.bottom + 4) );
+}
+
+namespace
+{
+	/* The colors of the parts of a frame (FrameTiming::Phase), in the graph
+	 * and in its text. */
+	const RageColor g_PhaseColors[FrameTiming::NUM_Phase] =
+	{
+		RageColor( 0.35f, 0.75f, 1.0f, 1 ),	// update: light blue
+		RageColor( 0.45f, 0.95f, 0.45f, 1 ),	// draw: green
+		RageColor( 1.0f, 0.65f, 0.2f, 1 ),	// present: orange
+		RageColor( 0.55f, 0.55f, 0.6f, 1 ),	// wait: gray
+	};
+	const char *const g_PhaseNames[FrameTiming::NUM_Phase] = { "update", "draw", "present", "wait" };
+}
+
+void ScreenStatsOverlay::UpdateFrameGraph()
+{
+	const int iCount = FrameTiming::GetSamples( m_FrameSamples.data(), static_cast<int>(m_FrameSamples.size()) );
+	m_FrameGraph.SetSamples( m_FrameSamples.data(), iCount );
+
+	/* The top of the graph is three times the time a frame is meant to take,
+	 * so a frame that takes too long stands out; a longer one is cut off. */
+	const float fTarget = std::max( FrameTiming::GetTargetSeconds(), 0.001f );
+	m_FrameGraph.SetTopSeconds( fTarget * 3 );
+
+	/* The numbers change a few times a second, so they can be read. */
+	if( iCount == 0 || m_timerFrameGraphText.PeekDeltaTime() < 0.25f )
+		return;
+	m_timerFrameGraphText.Touch();
+
+	std::vector<float> vTotals( iCount );
+	float fPhaseSum[FrameTiming::NUM_Phase] = {};
+	for( int i = 0; i < iCount; ++i )
+	{
+		vTotals[i] = m_FrameSamples[i].Total();
+		for( int p = 0; p < FrameTiming::NUM_Phase; ++p )
+			fPhaseSum[p] += m_FrameSamples[i].fSeconds[p];
+	}
+	float fSum = 0;
+	for( float f : vTotals )
+		fSum += f;
+	std::sort( vTotals.begin(), vTotals.end() );
+	const float fP99 = vTotals[std::min( iCount - 1, iCount * 99 / 100 )];
+
+	RString sLine1 = ssprintf( "frame %.2f ms  p99 %.2f  max %.2f  target %.2f (%.0f Hz)",
+		1000 * fSum / iCount, 1000 * fP99, 1000 * vTotals.back(), 1000 * fTarget, 1 / fTarget );
+	RString sLine2;
+	std::size_t iPhaseStart[FrameTiming::NUM_Phase], iPhaseLength[FrameTiming::NUM_Phase];
+	for( int p = 0; p < FrameTiming::NUM_Phase; ++p )
+	{
+		if( p != 0 )
+			sLine2 += "  ";
+		const RString sPhase = ssprintf( "%s %.2f", g_PhaseNames[p], 1000 * fPhaseSum[p] / iCount );
+		iPhaseStart[p] = sLine2.size();
+		iPhaseLength[p] = sPhase.size();
+		sLine2 += sPhase;
+	}
+	m_textFrameGraph.SetText( sLine1 + "\n" + sLine2 );
+
+	/* Each part's average in that part's color (positions in the whole
+	 * text, line break included). */
+	m_textFrameGraph.ClearAttributes();
+	for( int p = 0; p < FrameTiming::NUM_Phase; ++p )
+	{
+		BitmapText::Attribute attr = m_textFrameGraph.GetDefaultAttribute();
+		attr.length = static_cast<int>( iPhaseLength[p] );
+		RageColor color = g_PhaseColors[p];
+		color.a = 1;
+		if( p == FrameTiming::Phase_Wait )
+			color = RageColor( 0.7f, 0.7f, 0.7f, 1 );
+		for( RageColor &c : attr.diffuse )
+			c = color;
+		m_textFrameGraph.AddAttribute( sLine1.size() + 1 + iPhaseStart[p], attr );
+	}
+}
+
+void FrameGraph::SetSamples( const FrameTiming::Sample *pSamples, int iCount )
+{
+	m_Samples.assign( pSamples, pSamples + iCount );
+}
+
+void FrameGraph::AddQuad( float fLeft, float fTop, float fRight, float fBottom, const RageColor &color )
+{
+	RageSpriteVertex v[4];
+	v[0].p = RageVector3( fLeft, fTop, 0 );		// top left
+	v[1].p = RageVector3( fLeft, fBottom, 0 );	// bottom left
+	v[2].p = RageVector3( fRight, fBottom, 0 );	// bottom right
+	v[3].p = RageVector3( fRight, fTop, 0 );	// top right
+	for( RageSpriteVertex &vertex : v )
+		vertex.c = color;
+	m_Vertices.insert( m_Vertices.end(), v, v + 4 );
+}
+
+void FrameGraph::DrawPrimitives()
+{
+	m_Vertices.clear();
+	const float fScale = m_fHeight / std::max( m_fTopSeconds, 0.0001f );
+	const float fBarWidth = m_fWidth / FrameTiming::NUM_SAMPLES;
+
+	/* The newest frame is on the right. */
+	const int iFirstSlot = FrameTiming::NUM_SAMPLES - static_cast<int>( m_Samples.size() );
+	for( std::size_t i = 0; i < m_Samples.size(); ++i )
+	{
+		const float fLeft = (iFirstSlot + i) * fBarWidth;
+		const float fRight = fLeft + fBarWidth;
+		float fY = m_fHeight;
+		for( int p = 0; p < FrameTiming::NUM_Phase && fY > 0; ++p )
+		{
+			const float fTop = std::max( fY - m_Samples[i].fSeconds[p] * fScale, 0.0f );
+			if( fTop < fY )
+				AddQuad( fLeft, fTop, fRight, fY, g_PhaseColors[p] );
+			fY = fTop;
+		}
+		// cut off: a red mark at the top
+		if( m_Samples[i].Total() > m_fTopSeconds )
+			AddQuad( fLeft, 0, fRight, 3, RageColor(1, 0.2f, 0.2f, 1) );
+	}
+
+	/* The time a frame is meant to take (a third of the way up) and twice it. */
+	AddQuad( 0, m_fHeight * 2 / 3 - 0.5f, m_fWidth, m_fHeight * 2 / 3 + 0.5f, RageColor(1, 1, 1, 0.8f) );
+	AddQuad( 0, m_fHeight / 3 - 0.5f, m_fWidth, m_fHeight / 3 + 0.5f, RageColor(1, 1, 0.3f, 0.6f) );
+
+	DISPLAY->ClearAllTextures();
+	DISPLAY->SetTextureMode( TextureUnit_1, TextureMode_Modulate );
+	Actor::SetTextureRenderStates();
+	DISPLAY->DrawQuads( m_Vertices.data(), static_cast<int>(m_Vertices.size()) );
 }
 
 void ScreenStatsOverlay::AddTimestampLine( const RString &txt, const RageColor &color )

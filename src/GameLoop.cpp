@@ -20,6 +20,7 @@
 #include "LightsManager.h"
 #include "RageTimer.h"
 #include "RageInput.h"
+#include "ImageCache.h"
 
 #include <cmath>
 #include <vector>
@@ -288,6 +289,9 @@ void GameLoop::UpdateAllButDraw(bool bRunningFromVBLANK)
 	 * information and will lag. (but no longer fatally, due to timestamping -glenn) */
 	SOUND->Update(fDeltaTime);
 	TEXTUREMAN->Update(fDeltaTime);
+	// Cached images read in the background since the last frame go into their textures.
+	if( IMAGECACHE != nullptr )
+		IMAGECACHE->Update();
 	GAMESTATE->Update(fDeltaTime);
 	SCREENMAN->Update(fDeltaTime);
 	MEMCARDMAN->Update();
@@ -316,6 +320,8 @@ void GameLoop::RunGameLoop()
 
 	while( !ArchHooks::UserQuit() )
 	{
+		FrameTiming::MarkUpdate();
+
 		if(!g_NewGame.empty())
 		{
 			DoChangeGame();
@@ -336,6 +342,7 @@ void GameLoop::RunGameLoop()
 			CheckInputDevices();
 		}
 		
+		FrameTiming::MarkDraw();
 		SCREENMAN->Draw();
 	}
 

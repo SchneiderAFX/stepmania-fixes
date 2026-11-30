@@ -873,6 +873,7 @@ void RageDisplay_Legacy::EndFrame()
 		CameraPopMatrix();
 	}
 
+	FrameTiming::MarkPresent();
 	FrameLimitBeforeVsync( g_pWind->GetActualVideoModeParams().rate );
 	g_pWind->SwapBuffers();
 	FrameLimitAfterVsync();

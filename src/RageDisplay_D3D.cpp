@@ -602,6 +602,7 @@ void RageDisplay_D3D::EndFrame()
 {
 	g_pd3dDevice->EndScene();
 
+	FrameTiming::MarkPresent();
 	FrameLimitBeforeVsync( GetActualVideoModeParams().rate );
 	g_pd3dDevice->Present( 0, 0, 0, 0 );
 	FrameLimitAfterVsync();

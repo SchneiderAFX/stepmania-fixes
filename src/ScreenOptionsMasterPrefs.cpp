@@ -935,6 +935,7 @@ static void InitializeConfOptions()
 	ADD( ConfOption( "MaxFPS",			MaxFPS,			"Monitor","|30","|60","|75","|90","|120","|144","|165","|240","|360","Unlimited" ) );
 	ADD( ConfOption( "FastNoteRendering", MovePref<bool>, "Off", "On"));
 	ADD( ConfOption( "ShowStats",			MovePref<bool>,		"Off","On" ) );
+	ADD( ConfOption( "ShowFrameGraph",		MovePref<bool>,		"Off","On" ) );
 	ADD( ConfOption( "ShowBanners",			MovePref<bool>,		"Off","On" ) );
 
 	// Sound options

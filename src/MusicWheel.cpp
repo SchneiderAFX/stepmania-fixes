@@ -139,6 +139,7 @@ void MusicWheel::Load( RString sType )
 
 void MusicWheel::BeginScreen()
 {
+	m_SongImagePaths.clear(); // songs may have been reloaded since
 	RageTimer timer;
 	RString times;
 	FOREACH_ENUM( SortOrder, so ) {
@@ -1280,7 +1281,10 @@ void MusicWheel::PrefetchItemImages()
 
 	// The visible items and as many again on each side.
 	const int iRadius = std::min( NUM_WHEEL_ITEMS, iNumItems / 2 );
-	std::vector<RString> vsPaths;
+	/* Jackets and banners (what the wheel items show) of all of them first,
+	 * then the other images: a background is much bigger to read, and reading
+	 * it before the next item's jacket could leave that jacket blank a moment. */
+	std::vector<RString> vsPaths, vsLater;
 	for( int iDist = 0; iDist <= iRadius; ++iDist )
 	{
 		for( int iSign = 1; iSign >= -1; iSign -= 2 )
@@ -1293,11 +1297,22 @@ void MusicWheel::PrefetchItemImages()
 			if( pData->m_pSong != nullptr )
 			{
 				const Song *pSong = pData->m_pSong;
-				vsPaths.push_back( pSong->GetJacketPath() );
-				vsPaths.push_back( pSong->GetBannerPath() );
-				vsPaths.push_back( pSong->GetBackgroundPath() );
-				vsPaths.push_back( pSong->GetCDImagePath() );
-				vsPaths.push_back( pSong->GetDiscPath() );
+				std::map<const Song *, SongImagePaths>::iterator it = m_SongImagePaths.find( pSong );
+				if( it == m_SongImagePaths.end() )
+				{
+					SongImagePaths p;
+					p.sJacket = pSong->GetJacketPath();
+					p.sBanner = pSong->GetBannerPath();
+					p.sBackground = pSong->GetBackgroundPath();
+					p.sCDImage = pSong->GetCDImagePath();
+					p.sDisc = pSong->GetDiscPath();
+					it = m_SongImagePaths.insert( std::make_pair(pSong, p) ).first;
+				}
+				vsPaths.push_back( it->second.sJacket );
+				vsPaths.push_back( it->second.sBanner );
+				vsLater.push_back( it->second.sBackground );
+				vsLater.push_back( it->second.sCDImage );
+				vsLater.push_back( it->second.sDisc );
 			}
 			else if( pData->m_pCourse != nullptr )
 			{
@@ -1305,6 +1320,7 @@ void MusicWheel::PrefetchItemImages()
 			}
 		}
 	}
+	vsPaths.insert( vsPaths.end(), vsLater.begin(), vsLater.end() );
 	IMAGECACHE->Prefetch( vsPaths );
 }
 

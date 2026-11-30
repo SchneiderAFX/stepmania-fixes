@@ -19,11 +19,14 @@
 #include "SpecialFiles.h"
 #include "Banner.h"
 #include "RageThreads.h"
+#include "ActorUtil.h"
+#include "arch/MovieTexture/MovieTexture.h"
 
 #include <cmath>
 #include <condition_variable>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <deque>
 #include <map>
 #include <memory>
@@ -90,6 +93,20 @@ static std::condition_variable g_PrefetchCond;
  * StopPrefetchThread, since destroying it waits for the thread. */
 static RageThread *g_pPrefetchThread = nullptr;
 static bool g_bPrefetchStop = false;
+
+/* Textures given out before their image was read: they show a blank image
+ * until the prefetch thread reads the real one, and Update() then puts it in.
+ * The main thread never waits for the disk this way: reading a cache file
+ * there took 4-12 ms each, several per frame while scrolling the wheel.
+ * By source image path; guarded by g_Mutex. */
+struct PendingTexture
+{
+	RageTextureID ID;
+	RString sCacheFile;
+};
+static std::map<RString, PendingTexture> g_PendingTextures;
+// Images the prefetch thread couldn't read, so their textures stop waiting; guarded by g_Mutex.
+static std::set<RString> g_FailedReads;
 
 static std::set<RString> g_WarnedMissing;
 
@@ -173,7 +190,11 @@ static int PrefetchThreadMain( void * )
 		lock.lock();
 
 		if( pImage == nullptr )
+		{
+			if( g_PendingTextures.find(job.first) != g_PendingTextures.end() )
+				g_FailedReads.insert( job.first );
 			continue;
+		}
 		if( g_ImagePathToImage.find(job.first) != g_ImagePathToImage.end() )
 		{
 			delete pImage; // the main thread read it meanwhile
@@ -181,6 +202,29 @@ static int PrefetchThreadMain( void * )
 		}
 		StoreImage_Locked( job.first, pImage );
 	}
+}
+
+static void StartPrefetchThread_Locked()
+{
+	if( g_pPrefetchThread != nullptr )
+		return;
+	g_bPrefetchStop = false;
+	g_pPrefetchThread = new RageThread;
+	g_pPrefetchThread->SetName( "Image cache prefetch" );
+	g_pPrefetchThread->Create( PrefetchThreadMain, nullptr );
+}
+
+/* What a texture shows until its image is read: one transparent pixel. */
+static std::shared_ptr<RageSurface> GetPlaceholderImage()
+{
+	static std::shared_ptr<RageSurface> pPlaceholder;
+	if( pPlaceholder == nullptr )
+	{
+		RageSurface *p = CreateSurface( 1, 1, 32, 0xFF000000, 0x00FF0000, 0x0000FF00, 0x000000FF );
+		memset( p->pixels, 0, p->pitch * p->h );
+		pPlaceholder.reset( p );
+	}
+	return pPlaceholder;
 }
 
 RString ImageCache::GetImageCachePath( RString sImageDir ,RString sImagePath )
@@ -332,21 +376,25 @@ void ImageCache::Prefetch( const std::vector<RString> &vsImagePaths )
 			// cursor aren't the ones dropped.
 			if( FindImage_Locked(sImagePath) )
 				continue;
-			RString sCachePath;
-			if( !ImageData.GetValue(sImagePath, "Path", sCachePath) || sCachePath.empty() )
+			std::unordered_map<std::string, RString>::iterator found = m_CacheFileLookup.find( sImagePath );
+			if( found == m_CacheFileLookup.end() )
+			{
+				RString sCachePath;
+				if( !ImageData.GetValue(sImagePath, "Path", sCachePath) )
+					sCachePath = RString();
+				found = m_CacheFileLookup.insert( std::make_pair(std::string(sImagePath), sCachePath) ).first;
+			}
+			if( found->second.empty() )
 				continue; // not cached
-			jobs.push_back( std::make_pair(sImagePath, sCachePath) );
+			jobs.push_back( std::make_pair(sImagePath, found->second) );
 		}
+		// Textures already on screen waiting for their image come first.
+		for( std::map<RString, PendingTexture>::const_iterator it = g_PendingTextures.begin(); it != g_PendingTextures.end(); ++it )
+			jobs.push_front( std::make_pair(it->first, it->second.sCacheFile) );
 		g_PrefetchQueue.swap( jobs );
 		if( g_PrefetchQueue.empty() )
 			return;
-		if( g_pPrefetchThread == nullptr )
-		{
-			g_bPrefetchStop = false;
-			g_pPrefetchThread = new RageThread;
-			g_pPrefetchThread->SetName( "Image cache prefetch" );
-			g_pPrefetchThread->Create( PrefetchThreadMain, nullptr );
-		}
+		StartPrefetchThread_Locked();
 	}
 	g_PrefetchCond.notify_one();
 }
@@ -357,6 +405,8 @@ void ImageCache::StopPrefetchThread()
 		std::lock_guard<std::mutex> lock( g_Mutex );
 		g_bPrefetchStop = true;
 		g_PrefetchQueue.clear();
+		g_PendingTextures.clear();
+		g_FailedReads.clear();
 	}
 	g_PrefetchCond.notify_all();
 	if( g_pPrefetchThread != nullptr )
@@ -400,6 +450,7 @@ ImageCache::~ImageCache()
 void ImageCache::ReadFromDisk()
 {
 	ImageData.ReadFile( IMAGE_CACHE_INDEX );	// don't care if this fails
+	m_CacheFileLookup.clear();
 }
 
 struct ImageTexture: public RageTexture
@@ -489,6 +540,14 @@ struct ImageTexture: public RageTexture
 		Create();
 	}
 
+	/* Replace the image (the blank one shown while the real one was read).
+	 * The size the sprites use is the source image's, which doesn't change. */
+	void SetImage( std::shared_ptr<RageSurface> pImage )
+	{
+		m_pImage = pImage;
+		Reload();
+	}
+
 	void Invalidate()
 	{
 		m_uTexHandle = 0; /* don't Destroy() */
@@ -523,23 +582,27 @@ RageTextureID ImageCache::LoadCachedImage( RString sImageDir, RString sImagePath
 		return ID; /* It's all set. */
 
 	const RString sCacheFile = GetCacheFileFor( sImageDir, sImagePath );
+	bool bPending = false;
 	if( pImage == nullptr && IsLoadedOnUse() )
 	{
-		/* Not in memory yet: read the cache file now. */
+		/* Not in memory yet. Don't read it here: have the prefetch thread read
+		 * it first thing, and give out a blank texture that gets the image as
+		 * soon as it's read (Update). */
 		int iSourceWidth = 0;
 		if( ImageData.GetValue(sImagePath, "Width", iSourceWidth) && iSourceWidth != 0 )
 		{
-			RageSurface *pLoaded = RageSurfaceUtils::LoadSurface( sCacheFile );
-			if( pLoaded != nullptr )
+			std::lock_guard<std::mutex> lock( g_Mutex );
+			pImage = FindImage_Locked( sImagePath ); // the prefetch thread may have read it meanwhile
+			if( pImage == nullptr )
 			{
-				std::lock_guard<std::mutex> lock( g_Mutex );
-				pImage = FindImage_Locked( sImagePath ); // the prefetch thread may have read it meanwhile
-				if( pImage == nullptr )
-					pImage = StoreImage_Locked( sImagePath, pLoaded );
-				else
-					delete pLoaded;
+				pImage = GetPlaceholderImage();
+				bPending = true;
+				g_PrefetchQueue.push_front( std::make_pair(sImagePath, sCacheFile) );
+				StartPrefetchThread_Locked();
 			}
 		}
+		if( bPending )
+			g_PrefetchCond.notify_one();
 	}
 
 	if( pImage == nullptr )
@@ -568,8 +631,56 @@ RageTextureID ImageCache::LoadCachedImage( RString sImageDir, RString sImagePath
 	ID.Policy = RageTextureID::TEX_VOLATILE;
 	TEXTUREMAN->RegisterTexture( ID, pTexture );
 	TEXTUREMAN->UnloadTexture( pTexture );
+	if( bPending )
+	{
+		std::lock_guard<std::mutex> lock( g_Mutex );
+		PendingTexture &pt = g_PendingTextures[sImagePath];
+		pt.ID = ID;
+		pt.sCacheFile = sCacheFile;
+	}
 
 	return ID;
+}
+
+/* Give the textures waiting for their image the ones the prefetch thread has
+ * read since the last frame. */
+void ImageCache::Update()
+{
+	std::vector< std::pair<RageTextureID, std::shared_ptr<RageSurface> > > ready;
+	{
+		std::lock_guard<std::mutex> lock( g_Mutex );
+		if( g_PendingTextures.empty() )
+			return;
+		for( std::map<RString, PendingTexture>::iterator it = g_PendingTextures.begin(); it != g_PendingTextures.end(); )
+		{
+			std::shared_ptr<RageSurface> pImage = FindImage_Locked( it->first );
+			if( pImage != nullptr )
+			{
+				ready.push_back( std::make_pair(it->second.ID, pImage) );
+				g_PendingTextures.erase( it++ );
+			}
+			else if( g_FailedReads.erase(it->first) != 0 )
+			{
+				// Stays blank: the cache file is gone or broken.
+				LOG->Warn( "Image cache for '%s' couldn't be read", it->first.c_str() );
+				g_PendingTextures.erase( it++ );
+			}
+			else
+				++it;
+		}
+	}
+
+	for( unsigned i = 0; i < ready.size(); ++i )
+	{
+		// Nothing to do if no one used the texture and it was deleted meanwhile.
+		if( !TEXTUREMAN->IsTextureRegistered(ready[i].first) )
+			continue;
+		RageTexture *pTexture = TEXTUREMAN->LoadTexture( ready[i].first );
+		ImageTexture *pImageTexture = dynamic_cast<ImageTexture *>( pTexture );
+		if( pImageTexture != nullptr )
+			pImageTexture->SetImage( ready[i].second );
+		TEXTUREMAN->UnloadTexture( pTexture );
+	}
 }
 
 static inline int closest( int num, int n1, int n2 )
@@ -623,7 +734,15 @@ void ImageCache::CacheImage( RString sImageDir, RString sImagePath )
 void ImageCache::CacheImageInternal( RString sImageDir, RString sImagePath )
 {
 	RString sError;
-	RageSurface *pImage = RageSurfaceUtils::LoadFile( sImagePath, sError );
+	RageSurface *pImage = nullptr;
+	/* A movie (a banner can be one) is cached as its first picture: without a
+	 * cached image, the music wheel loaded and played the whole movie for its
+	 * item each time it came into view. A theme that wants it to move loads
+	 * the movie itself, say for the selected item only. */
+	if( ActorUtil::GetFileType(sImagePath) == FT_Movie )
+		pImage = RageMovieTexture_LoadFirstFrame( sImagePath, sError );
+	else
+		pImage = RageSurfaceUtils::LoadFile( sImagePath, sError );
 	if( pImage == nullptr )
 	{
 		LOG->UserLog( "Cache file", sImagePath, "couldn't be loaded: %s", sError.c_str() );
@@ -704,6 +823,7 @@ void ImageCache::CacheImageInternal( RString sImageDir, RString sImagePath )
 
 	/* Remember the original size. */
 	ImageData.SetValue( sImagePath, "Path", sCachePath );
+	m_CacheFileLookup[sImagePath] = sCachePath;
 	ImageData.SetValue( sImagePath, "Width", iSourceWidth );
 	ImageData.SetValue( sImagePath, "Height", iSourceHeight );
 	ImageData.SetValue( sImagePath, "FullHash", GetHashForFile( sImagePath ) );

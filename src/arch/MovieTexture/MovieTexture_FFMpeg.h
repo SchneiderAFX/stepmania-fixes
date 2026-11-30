@@ -117,6 +117,9 @@ public:
 	// If the next frame to display had an issue decoding, skip it.
 	bool SkipNextFrame();
 
+	// See RageMovieTexture_LoadFirstFrame.
+	static RageSurface* LoadFirstFrame(const RString& sPath, RString& sError);
+
 private:
 	void Init();
 	RString OpenCodec();
