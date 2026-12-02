@@ -559,7 +559,6 @@ static LocalizedString AUTOSYNC		( "ScreenDebugOverlay", "Autosync" );
 static LocalizedString COIN_MODE		( "ScreenDebugOverlay", "CoinMode" );
 static LocalizedString HALT			( "ScreenDebugOverlay", "Halt" );
 static LocalizedString LIGHTS_DEBUG	( "ScreenDebugOverlay", "Lights Debug" );
-static LocalizedString MONKEY_INPUT	( "ScreenDebugOverlay", "Monkey Input" );
 static LocalizedString RENDERING_STATS	( "ScreenDebugOverlay", "Rendering Stats" );
 static LocalizedString STATS_AND_GRAPH	( "ScreenDebugOverlay", "on + graph" );
 static LocalizedString GRAPH_ONLY	( "ScreenDebugOverlay", "graph" );
@@ -765,17 +764,6 @@ class DebugLineBothAtOnce : public IDebugLine
 	virtual void DoAndLog( RString &sMessageOut )
 	{
 		GAMESTATE->m_bBothAtOnce = !GAMESTATE->m_bBothAtOnce;
-		IDebugLine::DoAndLog( sMessageOut );
-	}
-};
-
-class DebugLineMonkeyInput : public IDebugLine
-{
-	virtual RString GetDisplayTitle() { return MONKEY_INPUT.GetValue(); }
-	virtual bool IsEnabled() { return PREFSMAN->m_bMonkeyInput.Get(); }
-	virtual void DoAndLog( RString &sMessageOut )
-	{
-		PREFSMAN->m_bMonkeyInput.Set( !PREFSMAN->m_bMonkeyInput );
 		IDebugLine::DoAndLog( sMessageOut );
 	}
 };
@@ -1377,7 +1365,6 @@ DECLARE_ONE( DebugLineSlow );
 DECLARE_ONE( DebugLineHalt );
 DECLARE_ONE( DebugLineLightsDebug );
 DECLARE_ONE( DebugLineBothAtOnce );
-DECLARE_ONE( DebugLineMonkeyInput );
 DECLARE_ONE( DebugLineStats );
 DECLARE_ONE( DebugLineVsync );
 DECLARE_ONE( DebugLineAllowMultitexture );
