@@ -10,6 +10,9 @@
 
 
 typedef bool (*MenuRowUpdateEnabled)();
+// Lets a row rebuild its own choices when another row changes. Gets the row's
+// current choices, changes them if needed and returns true if it did.
+typedef bool (*MenuRowUpdateChoices)(std::vector<RString> &choices);
 
 struct MenuRowDef
 {
@@ -22,6 +25,7 @@ struct MenuRowDef
 	std::vector<RString>		choices;
 	bool		bThemeTitle;
 	bool		bThemeItems;
+	MenuRowUpdateChoices	pfnUpdateChoices = nullptr;	// if not nullptr, called after any row changes
 
 	MenuRowDef(): iRowCode(0), sName(""), bEnabled(false),
 		pfnEnabled(), emShowIn(), iDefaultChoice(0),

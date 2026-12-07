@@ -104,6 +104,31 @@ void ScreenMiniMenu::AfterChangeValueOrRow( PlayerNumber pn )
 	for( unsigned i=0; i<m_pRows.size(); i++ )
 		ExportOptions( i, vpns );
 
+	// Changing one option can also change the choices another row offers.
+	for( unsigned i=0; i<m_pRows.size(); i++ )
+	{
+		MenuRowDef &mr = m_vMenuRows[i];
+		if( !mr.pfnUpdateChoices )
+			continue;
+
+		std::vector<RString> vsChoices = mr.choices;
+		if( !mr.pfnUpdateChoices( vsChoices ) || vsChoices == mr.choices )
+			continue;
+
+		mr.choices = vsChoices;
+		if( vsChoices.empty() )
+			vsChoices.push_back( "" );	// Each row must have at least one choice.
+
+		OptionRow &optrow = *m_pRows[i];
+		optrow.GetRowDef().m_vsChoices = vsChoices;
+		optrow.ChoicesChanged( optrow.GetRowType() );
+		FOREACH_HumanPlayer( p )
+			optrow.AfterImportOptions( p );
+		FOREACH_HumanPlayer( p )
+			optrow.PositionUnderlines( p );
+		s_viLastAnswers[i] = 0;
+	}
+
 	// Changing one option can affect whether other options are available.
 	for( unsigned i=0; i<m_pRows.size(); i++ )
 	{

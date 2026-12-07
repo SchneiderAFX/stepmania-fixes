@@ -86,6 +86,10 @@ namespace BackgroundUtil
 	void GetSongMovies(		const Song *pSong, const RString &sMatch, std::vector<RString> &vsPathsOut, std::vector<RString> &vsNamesOut );
 	void GetSongBitmaps(		const Song *pSong, const RString &sMatch, std::vector<RString> &vsPathsOut, std::vector<RString> &vsNamesOut );
 	void GetGlobalBGAnimations(	const Song *pSong, const RString &sMatch, std::vector<RString> &vsPathsOut, std::vector<RString> &vsNamesOut );
+	/**
+	 * @brief List the videos and images in RandomMovies/ and in each of its subfolders (one level).
+	 * Names are relative to RandomMovies/, e.g. "clip.avi" or "In The Groove/clip.avi". Used by the editor. */
+	void GetGlobalRandomMoviesAllFolders( std::vector<RString> &vsNamesOut );
 	void GetGlobalRandomMovies(	const Song *pSong, const RString &sMatch, std::vector<RString> &vsPathsOut, std::vector<RString> &vsNamesOut, bool bTryInsideOfSongGroupAndGenreFirst = true, bool bTryInsideOfSongGroupFirst = true );
 
 	void BakeAllBackgroundChanges( Song *pSong );

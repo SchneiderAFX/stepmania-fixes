@@ -1189,6 +1189,8 @@ enum
 	baked_random,
 	none
 };
+static bool EnabledIfSet1GlobalMovieFolder();
+static bool EnabledIfSet2GlobalMovieFolder();
 static bool EnabledIfSet1SongBGAnimation();
 static bool EnabledIfSet1SongMovie();
 static bool EnabledIfSet1SongBitmap();
@@ -1245,6 +1247,10 @@ static MenuDef g_BackgroundChange(
 		"Song Bitmap", "Global BGAnimation", "Global Movie",
 		"Global Movie from Song Group", "Global Movie from Song Group and Genre",
 		"Dynamic Random", "Baked Random", "None" ),
+	MenuRowDef(ScreenEdit::file1_global_movie_folder,
+		"File1 Global Movie Folder",
+		EnabledIfSet1GlobalMovieFolder,
+		EditMode_Full, true, false, 0, nullptr ),
 	MenuRowDef(ScreenEdit::file1_song_bganimation,
 		"File1 Song BGAnimation",
 		EnabledIfSet1SongBGAnimation,
@@ -1280,6 +1286,10 @@ static MenuDef g_BackgroundChange(
 		"Song Bitmap", "Global BGAnimation", "Global Movie",
 		"Global Movie from Song Group", "Global Movie from Song Group and Genre",
 		"Dynamic Random", "Baked Random", "None" ),
+	MenuRowDef(ScreenEdit::file2_global_movie_folder,
+		"File2 Global Movie Folder",
+		EnabledIfSet2GlobalMovieFolder,
+		EditMode_Full, true, false, 0, nullptr ),
 	MenuRowDef(ScreenEdit::file2_song_bganimation,
 		"File2 Song BGAnimation",
 		EnabledIfSet2SongBGAnimation,
@@ -1313,6 +1323,73 @@ static MenuDef g_BackgroundChange(
 		true,
 		EditMode_Full, true, true, 0, nullptr )
 );
+// Global Movie rows: the file list can be narrowed down to one RandomMovies subfolder.
+static std::vector<RString> g_vsGlobalMovieAll;		// every file, as "Folder/file.ext"
+static std::vector<RString> g_vsGlobalMovieFolders;	// [0] is "All", then the folders
+static const RString GLOBAL_MOVIE_ROOT = "(Root)";	// files that are not in any folder
+
+static RString GlobalMovieFolderOf( const RString &sFile )
+{
+	size_t iSlash = sFile.find( '/' );
+	if( iSlash == std::string::npos )
+		return GLOBAL_MOVIE_ROOT;
+	return sFile.Left( (int)iSlash );
+}
+
+static void FilterGlobalMovies( int iFolder, std::vector<RString> &vsOut )
+{
+	vsOut.clear();
+	if( iFolder <= 0 || iFolder >= (int)g_vsGlobalMovieFolders.size() )
+	{
+		vsOut = g_vsGlobalMovieAll;
+		return;
+	}
+	for (RString const &s : g_vsGlobalMovieAll)
+	{
+		if( GlobalMovieFolderOf(s) == g_vsGlobalMovieFolders[iFolder] )
+			vsOut.push_back( s );
+	}
+}
+
+// Called by the mini menu whenever a row changes: the file list follows the chosen folder.
+static bool UpdateGlobalMovieChoices( int iFolderRow, int iFileRow, std::vector<RString> &vsChoices )
+{
+	std::vector<RString> vsNew;
+	FilterGlobalMovies( ScreenMiniMenu::s_viLastAnswers[iFolderRow], vsNew );
+	g_BackgroundChange.rows[iFileRow].choices = vsNew;	// HandleBGChangeChoice reads the choice from here
+	if( vsNew == vsChoices )
+		return false;
+	vsChoices = vsNew;
+	return true;
+}
+template<int FOLDER_ROW, int FILE_ROW>
+static bool UpdateGlobalMovieChoicesT( std::vector<RString> &vsChoices )	{ return UpdateGlobalMovieChoices( FOLDER_ROW, FILE_ROW, vsChoices ); }
+
+// When editing an existing change, start on the folder and file it already uses.
+// The three Global Movie rows (plain, Group, Group + Genre) share one Folder row.
+// Returns true if the file is one of the Global Movie files.
+static bool SetGlobalMovieDefaults( int iFolderRow, int iFileRow1, int iFileRow2, int iFileRow3, const RString &sFile )
+{
+	if( std::find( g_vsGlobalMovieAll.begin(), g_vsGlobalMovieAll.end(), sFile ) == g_vsGlobalMovieAll.end() )
+		return false;
+	const RString sFolder = GlobalMovieFolderOf( sFile );
+	int iFolder = 0;
+	for( unsigned i=1; i<g_vsGlobalMovieFolders.size(); i++ )
+		if( g_vsGlobalMovieFolders[i] == sFolder )
+			iFolder = i;
+	g_BackgroundChange.rows[iFolderRow].iDefaultChoice = iFolder;
+	const int aiFileRows[] = { iFileRow1, iFileRow2, iFileRow3 };
+	for (int iFileRow : aiFileRows)
+	{
+		FilterGlobalMovies( iFolder, g_BackgroundChange.rows[iFileRow].choices );
+		g_BackgroundChange.rows[iFileRow].SetDefaultChoiceIfPresent( sFile );
+	}
+	return true;
+}
+
+static bool IsGlobalMovieType( int iType )		{ return iType == global_movie || iType == global_movie_song_group || iType == global_movie_song_group_and_genre; }
+static bool EnabledIfSet1GlobalMovieFolder()		{ return IsGlobalMovieType( ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file1_type] ) && g_BackgroundChange.rows[ScreenEdit::file1_global_movie_folder].choices.size() > 1; }
+static bool EnabledIfSet2GlobalMovieFolder()		{ return IsGlobalMovieType( ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file2_type] ) && g_BackgroundChange.rows[ScreenEdit::file2_global_movie_folder].choices.size() > 1; }
 static bool EnabledIfSet1SongBGAnimation()		{ return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file1_type] == song_bganimation			&& !g_BackgroundChange.rows[ScreenEdit::file1_song_bganimation].choices.empty(); }
 static bool EnabledIfSet1SongMovie()			{ return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file1_type] == song_movie				&& !g_BackgroundChange.rows[ScreenEdit::file1_song_movie].choices.empty(); }
 static bool EnabledIfSet1SongBitmap()			{ return ScreenMiniMenu::s_viLastAnswers[ScreenEdit::file1_type] == song_bitmap				&& !g_BackgroundChange.rows[ScreenEdit::file1_song_still].choices.empty(); }
@@ -2743,9 +2820,29 @@ bool ScreenEdit::InputEdit( const InputEventPlus &input, EditButton EditB )
 				BackgroundUtil::GetSongMovies(         m_pSong, "", vThrowAway, menu.rows[file1_song_movie].choices );
 				BackgroundUtil::GetSongBitmaps(        m_pSong, "", vThrowAway, menu.rows[file1_song_still].choices );
 				BackgroundUtil::GetGlobalBGAnimations( m_pSong, "", vThrowAway, menu.rows[file1_global_bganimation].choices );	// nullptr to get all background files
-				BackgroundUtil::GetGlobalRandomMovies( m_pSong, "", vThrowAway, menu.rows[file1_global_movie].choices, false, false );	// all backgrounds
-				BackgroundUtil::GetGlobalRandomMovies( m_pSong, "", vThrowAway, menu.rows[file1_global_movie_song_group].choices, false, true );	// song group's backgrounds
-				BackgroundUtil::GetGlobalRandomMovies( m_pSong, "", vThrowAway, menu.rows[file1_global_movie_song_group_and_genre].choices, true, true );	// song group and genre's backgrounds
+				// all of RandomMovies/ and its folders; the Folder row narrows this list down
+				BackgroundUtil::GetGlobalRandomMoviesAllFolders( g_vsGlobalMovieAll );
+				menu.rows[file1_global_movie].choices = g_vsGlobalMovieAll;
+				g_vsGlobalMovieFolders.clear();
+				g_vsGlobalMovieFolders.push_back( "All" );
+				{
+					bool bAnyInRoot = false;
+					std::vector<RString> vsFolders;
+					for (RString const &s : g_vsGlobalMovieAll)
+					{
+						const RString sFolder = GlobalMovieFolderOf( s );
+						if( sFolder == GLOBAL_MOVIE_ROOT )
+							bAnyInRoot = true;
+						else if( std::find( vsFolders.begin(), vsFolders.end(), sFolder ) == vsFolders.end() )
+							vsFolders.push_back( sFolder );
+					}
+					if( bAnyInRoot && !vsFolders.empty() )
+						g_vsGlobalMovieFolders.push_back( GLOBAL_MOVIE_ROOT );
+					g_vsGlobalMovieFolders.insert( g_vsGlobalMovieFolders.end(), vsFolders.begin(), vsFolders.end() );
+				}
+				// The Group and Group + Genre rows list the same files; all three share one Folder row.
+				menu.rows[file1_global_movie_song_group].choices = g_vsGlobalMovieAll;
+				menu.rows[file1_global_movie_song_group_and_genre].choices = g_vsGlobalMovieAll;
 
 				menu.rows[file2_type].choices					= menu.rows[file1_type].choices;
 				menu.rows[file2_song_bganimation].choices			= menu.rows[file1_song_bganimation].choices;
@@ -2756,6 +2853,17 @@ bool ScreenEdit::InputEdit( const InputEventPlus &input, EditButton EditB )
 				menu.rows[file2_global_movie_song_group].choices		= menu.rows[file1_global_movie_song_group].choices;
 				menu.rows[file2_global_movie_song_group_and_genre].choices	= menu.rows[file1_global_movie_song_group_and_genre].choices;
 
+				// Folder rows only make sense when there is more than one place to choose from
+				menu.rows[file1_global_movie_folder].choices = g_vsGlobalMovieFolders.size() > 1 ? g_vsGlobalMovieFolders : std::vector<RString>();
+				menu.rows[file2_global_movie_folder].choices = menu.rows[file1_global_movie_folder].choices;
+				menu.rows[file1_global_movie_folder].iDefaultChoice = 0;
+				menu.rows[file2_global_movie_folder].iDefaultChoice = 0;
+				menu.rows[file1_global_movie].pfnUpdateChoices = UpdateGlobalMovieChoicesT<file1_global_movie_folder, file1_global_movie>;
+				menu.rows[file1_global_movie_song_group].pfnUpdateChoices = UpdateGlobalMovieChoicesT<file1_global_movie_folder, file1_global_movie_song_group>;
+				menu.rows[file1_global_movie_song_group_and_genre].pfnUpdateChoices = UpdateGlobalMovieChoicesT<file1_global_movie_folder, file1_global_movie_song_group_and_genre>;
+				menu.rows[file2_global_movie].pfnUpdateChoices = UpdateGlobalMovieChoicesT<file2_global_movie_folder, file2_global_movie>;
+				menu.rows[file2_global_movie_song_group].pfnUpdateChoices = UpdateGlobalMovieChoicesT<file2_global_movie_folder, file2_global_movie_song_group>;
+				menu.rows[file2_global_movie_song_group_and_genre].pfnUpdateChoices = UpdateGlobalMovieChoicesT<file2_global_movie_folder, file2_global_movie_song_group_and_genre>;
 
 				// Fill in lines enabled/disabled
 				bool bAlreadyBGChangeHere = false;
@@ -2811,6 +2919,11 @@ bool ScreenEdit::InputEdit( const InputEventPlus &input, EditButton EditB )
 				if( menu.rows[file2_global_movie].			SetDefaultChoiceIfPresent( bgChange.m_def.m_sFile2 ) )	menu.rows[file2_type].iDefaultChoice	= global_movie;
 				if( menu.rows[file2_global_movie_song_group].		SetDefaultChoiceIfPresent( bgChange.m_def.m_sFile2 ) )	menu.rows[file2_type].iDefaultChoice	= global_movie_song_group;
 				if( menu.rows[file2_global_movie_song_group_and_genre].	SetDefaultChoiceIfPresent( bgChange.m_def.m_sFile2 ) )	menu.rows[file2_type].iDefaultChoice	= global_movie_song_group_and_genre;
+				// All three Global Movie types list the same files: reopen on plain "Global Movie".
+				if( SetGlobalMovieDefaults( file1_global_movie_folder, file1_global_movie, file1_global_movie_song_group, file1_global_movie_song_group_and_genre, bgChange.m_def.m_sFile1 ) )
+					menu.rows[file1_type].iDefaultChoice	= global_movie;
+				if( SetGlobalMovieDefaults( file2_global_movie_folder, file2_global_movie, file2_global_movie_song_group, file2_global_movie_song_group_and_genre, bgChange.m_def.m_sFile2 ) )
+					menu.rows[file2_type].iDefaultChoice	= global_movie;
 				menu.rows[color1].					SetDefaultChoiceIfPresent( bgChange.m_def.m_sColor1 );
 				menu.rows[color2].					SetDefaultChoiceIfPresent( bgChange.m_def.m_sColor2 );
 

@@ -369,6 +369,42 @@ void BackgroundUtil::GetGlobalRandomMovies(
 	StripCvsAndSvn( vsPathsOut, vsNamesOut );
 }
 
+static bool CompareRStringNoCase( const RString &a, const RString &b )
+{
+	return a.CompareNoCase( b ) < 0;
+}
+
+void BackgroundUtil::GetGlobalRandomMoviesAllFolders( std::vector<RString> &vsNamesOut )
+{
+	vsNamesOut.clear();
+
+	std::vector<RString> vsExts = ActorUtil::GetTypeExtensionList( FT_Movie );
+	const std::vector<RString> &vsBitmapExts = ActorUtil::GetTypeExtensionList( FT_Bitmap );
+	vsExts.insert( vsExts.end(), vsBitmapExts.begin(), vsBitmapExts.end() );
+
+	// Files directly in RandomMovies/ first, then each subfolder in turn.
+	std::vector<RString> vsSubDirs;
+	vsSubDirs.push_back( "" );
+	std::vector<RString> vsFolders;
+	GetDirListing( RANDOMMOVIES_DIR+"*", vsFolders, true, false );
+	std::sort( vsFolders.begin(), vsFolders.end(), CompareRStringNoCase );
+	for (RString const &sFolder : vsFolders)
+	{
+		if( sFolder == "CVS" || sFolder == ".svn" )
+			continue;
+		vsSubDirs.push_back( sFolder + "/" );
+	}
+
+	for (RString const &sSubDir : vsSubDirs)
+	{
+		std::vector<RString> vsFiles;
+		FILEMAN->GetDirListingWithMultipleExtensions( RANDOMMOVIES_DIR+sSubDir, vsExts, vsFiles, false, false );
+		std::sort( vsFiles.begin(), vsFiles.end(), CompareRStringNoCase );
+		for (RString const &sFile : vsFiles)
+			vsNamesOut.push_back( sSubDir + sFile );
+	}
+}
+
 void BackgroundUtil::BakeAllBackgroundChanges( Song *pSong )
 {
 	Background bg;
