@@ -791,6 +791,12 @@ void BackgroundImpl::Layer::UpdateCurBGChange( const Song *pSong, float fLastMus
 						m_pFadingBGA->RunCommands( *bt.cmdRoot );
 					}
 				}
+
+				// A BGA playing at 0% has an update rate of 0, so its transition
+				// tween would never advance and it would stay on screen forever.
+				// Skip straight to the end of the transition instead.
+				if( m_pFadingBGA->GetUpdateRate() == 0 )
+					m_pFadingBGA->FinishTweening();
 			}
 		}
 

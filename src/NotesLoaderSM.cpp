@@ -790,7 +790,7 @@ void SMLoader::ProcessTimeSignatures( TimingData &out, const RString line, const
 		}
 
 		const float fBeat = RowToBeat( vs2[0], rowsPerBeat );
-		const int iNumerator = StringToInt( vs2[1] );
+		const float fNumerator = StringToFloat( vs2[1] );
 		const int iDenominator = StringToInt( vs2[2] );
 
 		if( fBeat < 0 )
@@ -802,12 +802,12 @@ void SMLoader::ProcessTimeSignatures( TimingData &out, const RString line, const
 			continue;
 		}
 
-		if( iNumerator < 1 )
+		if( fNumerator <= 0 )
 		{
 			LOG->UserLog("Song file",
 				     this->GetSongTitle(),
-				     "has an invalid time signature change with beat %f, iNumerator %i.",
-				     fBeat, iNumerator );
+				     "has an invalid time signature change with beat %f, numerator %f.",
+				     fBeat, fNumerator );
 			continue;
 		}
 
@@ -819,7 +819,7 @@ void SMLoader::ProcessTimeSignatures( TimingData &out, const RString line, const
 				     fBeat, iDenominator );
 			continue;
 		}
-		segments.push_back( TimeSignatureSegment(BeatToNoteRow(fBeat), iNumerator, iDenominator) );
+		segments.push_back( TimeSignatureSegment(BeatToNoteRow(fBeat), fNumerator, iDenominator) );
 	}
 	
 	// If there are any time signatures defined, but there isn't one

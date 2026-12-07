@@ -111,7 +111,8 @@ static void GetTimingTags( std::vector<RString> &lines, const TimingData &timing
 	for (i = 0; i < tSigs.size(); i++)
 	{
 		const TimeSignatureSegment *ts = ToTimeSignature( tSigs[i] );
-		w.Write( ts->GetRow(), ts->GetNum(), ts->GetDen() );
+		// %g keeps fractional numerators (3.5=4) and prints whole ones as 4=4
+		w.Write( ts->GetRow(), ssprintf( "%g=%d", ts->GetNumF(), ts->GetDen() ).c_str() );
 	}
 	w.Finish();
 

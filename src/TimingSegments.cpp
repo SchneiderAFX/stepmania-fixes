@@ -196,14 +196,14 @@ RString BPMSegment::ToString(int dec) const
 
 RString TimeSignatureSegment::ToString(int dec) const
 {
-	const RString str = "%.0" + std::to_string(dec) + "f=%i=%i";
-	return ssprintf(str.c_str(), GetBeat(), GetNum(), GetDen());
+	const RString str = "%.0" + std::to_string(dec) + "f=%g=%i";
+	return ssprintf(str.c_str(), GetBeat(), GetNumF(), GetDen());
 }
 
 std::vector<float> TimeSignatureSegment::GetValues() const
 {
 	std::vector<float> ret;
-	ret.push_back(GetNum());
+	ret.push_back(GetNumF());
 	ret.push_back(GetDen());
 	return ret;
 }

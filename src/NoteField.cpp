@@ -21,6 +21,7 @@
 
 #include <cfloat>
 #include <cmath>
+#include <algorithm>
 #include <cstddef>
 #include <vector>
 
@@ -832,32 +833,38 @@ void NoteField::DrawPrimitives()
 			int iSegmentEndRow = (i + 1 == tSigs.size()) ? m_FieldRenderArgs.last_row : tSigs[i+1]->GetRow();
 
 			// beat bars every 16th note
-			int iDrawBeatBarsEveryRows = BeatToNoteRow( ((float)ts->GetDen()) / 4 ) / 4;
+			const int iDrawBeatBarsEveryRows = BeatToNoteRow( ((float)ts->GetDen()) / 4 ) / 4;
 
-			// In 4/4, every 16th beat bar is a measure
-			int iMeasureBarFrequency =  ts->GetNum() * 4;
-			int iBeatBarsDrawn = 0;
+			// In 4/4, every 16th beat bar is a measure. The numerator can be
+			// fractional (3.5/4), so measures are walked one by one and the
+			// beat bars restart at each measure line.
+			const int iMeasureRows = std::max( iDrawBeatBarsEveryRows,
+				static_cast<int>( std::lround( iDrawBeatBarsEveryRows * 4 * ts->GetNumF() ) ) );
 
-			for( int j=ts->GetRow(); j < iSegmentEndRow; j += iDrawBeatBarsEveryRows )
+			for( int iMeasureStart=ts->GetRow(); iMeasureStart < iSegmentEndRow; iMeasureStart += iMeasureRows )
 			{
-				bool bMeasureBar = iBeatBarsDrawn % iMeasureBarFrequency == 0;
-				BeatBarType type = quarter_beat;
-				if( bMeasureBar )
-					type = measure;
-				else if( iBeatBarsDrawn % 4 == 0 )
-					type = beat;
-				else if( iBeatBarsDrawn % 2 == 0 )
-					type = half_beat;
-				float fBeat = NoteRowToBeat(j);
+				const int iMeasureEnd = std::min( iMeasureStart + iMeasureRows, iSegmentEndRow );
+				int iBeatBarsDrawn = 0;
 
-				if( IS_ON_SCREEN(fBeat) )
+				for( int j=iMeasureStart; j < iMeasureEnd; j += iDrawBeatBarsEveryRows )
 				{
-					DrawBeatBar( fBeat, type, iMeasureIndex );
-				}
+					BeatBarType type = quarter_beat;
+					if( iBeatBarsDrawn == 0 )
+						type = measure;
+					else if( iBeatBarsDrawn % 4 == 0 )
+						type = beat;
+					else if( iBeatBarsDrawn % 2 == 0 )
+						type = half_beat;
+					float fBeat = NoteRowToBeat(j);
 
-				iBeatBarsDrawn++;
-				if( bMeasureBar )
-					iMeasureIndex++;
+					if( IS_ON_SCREEN(fBeat) )
+					{
+						DrawBeatBar( fBeat, type, iMeasureIndex );
+					}
+
+					iBeatBarsDrawn++;
+				}
+				iMeasureIndex++;
 			}
 		}
 	}
@@ -899,7 +906,7 @@ void NoteField::DrawPrimitives()
 		draw_all_segments(std::to_string(seg->GetPause()), Stop, STOP);
 		draw_all_segments(std::to_string(seg->GetPause()), Delay, DELAY);
 		draw_all_segments(std::to_string(seg->GetLength()), Warp, WARP);
-		draw_all_segments(ssprintf("%d\n--\n%d", seg->GetNum(), seg->GetDen()),
+		draw_all_segments(ssprintf("%g\n--\n%d", seg->GetNumF(), seg->GetDen()),
 			TimeSignature, TIME_SIG);
 		draw_all_segments(ssprintf("%d", seg->GetTicks()), Tickcount, TICKCOUNT);
 		draw_all_segments(

@@ -4,6 +4,7 @@
 #include "NoteTypes.h" // Converting rows to beats and vice~versa.
 
 #include <cmath>
+#include <algorithm>
 #include <vector>
 
 
@@ -462,22 +463,26 @@ struct TimeSignatureSegment : public TimingSegment
 	TimingSegment* Copy() const { return new TimeSignatureSegment(*this); }
 
 	TimeSignatureSegment( int iStartRow = ROW_INVALID,
-	  int iNum = 4, int iDenom = 4 ) :
-		TimingSegment(iStartRow), m_iNumerator(iNum),
+	  float fNum = 4, int iDenom = 4 ) :
+		TimingSegment(iStartRow), m_fNumerator(fNum),
 		m_iDenominator(iDenom) { }
 
 	TimeSignatureSegment( const TimeSignatureSegment &other ) :
 		TimingSegment( other.GetRow() ),
-		m_iNumerator( other.GetNum() ),
+		m_fNumerator( other.GetNumF() ),
 		m_iDenominator( other.GetDen() ) { }
 
-	int GetNum() const { return m_iNumerator; }
-	void SetNum( int num ) { m_iNumerator = num; }
+	/** @brief The numerator rounded down, never below 1 (callers use it as a
+	 * divisor and a step). Use GetNumF() for the exact, fractional value
+	 * such as 3.5/4 or 0.5/4. */
+	int GetNum() const { return std::max( 1, static_cast<int>(m_fNumerator) ); }
+	float GetNumF() const { return m_fNumerator; }
+	void SetNum( float num ) { m_fNumerator = num; }
 
 	int GetDen() const { return m_iDenominator; }
 	void SetDen( int den ) { m_iDenominator = den; }
 
-	void Set( int num, int den ) { m_iNumerator = num; m_iDenominator = den; }
+	void Set( float num, int den ) { m_fNumerator = num; m_iDenominator = den; }
 
 	RString ToString( int dec ) const;
 	std::vector<float> GetValues() const;
@@ -494,12 +499,12 @@ struct TimeSignatureSegment : public TimingSegment
 	 */
 	int GetNoteRowsPerMeasure() const
 	{
-		return BeatToNoteRow(1) * 4 * m_iNumerator / m_iDenominator;
+		return std::max( 1, static_cast<int>( std::lround( BeatToNoteRow(1) * 4 * m_fNumerator / m_iDenominator ) ) );
 	}
 
 	bool operator==( const TimeSignatureSegment &other ) const
 	{
-		COMPARE( m_iNumerator );
+		COMPARE( m_fNumerator );
 		COMPARE( m_iDenominator );
 		return true;
 	}
@@ -513,7 +518,8 @@ struct TimeSignatureSegment : public TimingSegment
 	}
 
 private:
-	int m_iNumerator, m_iDenominator;
+	float m_fNumerator;
+	int m_iDenominator;
 };
 
 /**

@@ -251,14 +251,14 @@ public:
 	void SetDelayAtRow( int iNoteRow, float fSeconds ) { AddSegment( DelaySegment(iNoteRow, fSeconds) ); }
 	void SetDelayAtBeat( float fBeat, float fSeconds ) { SetDelayAtRow( BeatToNoteRow(fBeat), fSeconds ); }
 
-	void SetTimeSignatureAtRow( int iNoteRow, int iNum, int iDen )
+	void SetTimeSignatureAtRow( int iNoteRow, float fNum, int iDen )
 	{
-		AddSegment( TimeSignatureSegment(iNoteRow, iNum, iDen) );
+		AddSegment( TimeSignatureSegment(iNoteRow, fNum, iDen) );
 	}
 
-	void SetTimeSignatureAtBeat( float fBeat, int iNum, int iDen )
+	void SetTimeSignatureAtBeat( float fBeat, float fNum, int iDen )
 	{
-		SetTimeSignatureAtRow( BeatToNoteRow(fBeat), iNum, iDen );
+		SetTimeSignatureAtRow( BeatToNoteRow(fBeat), fNum, iDen );
 	}
 
 	float GetWarpAtRow( int iNoteRow ) const { return GetWarpSegmentAtRow(iNoteRow)->GetLength(); }
