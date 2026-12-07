@@ -328,6 +328,24 @@ void MovieTexture_Generic::UpdateMovie(float fSeconds)
 	if (m_failure) {
 		return;
 	}
+	// After a rewind the decoder needs a moment to seek back and decode the
+	// next frames. Don't let the clock run during that wait: otherwise the
+	// first frames come out "late" and are shown back to back, which looks
+	// like a cut or a jump at the start of the loop.
+	if (m_iRewindState == 1) {
+		if (!m_pDecoder->IsCurrentFrameReady()) {
+			return;
+		}
+		m_iRewindState = 2;
+		UpdateFrame();
+		return;
+	}
+	if (m_iRewindState == 2) {
+		if (!m_pDecoder->IsCurrentFrameReady()) {
+			return;
+		}
+		m_iRewindState = 0;
+	}
 	m_fClock += fSeconds * m_fRate;
 
 	// If the frame isn't ready, don't update. This does mean the video
@@ -364,6 +382,7 @@ void MovieTexture_Generic::UpdateFrame()
 		// in that first stretch "late", so they get shown back to back and
 		// the video fast-forwards at the start of each loop.
 		m_fClock = 0;
+		m_iRewindState = 1;
 	};
 
 	if (m_pTextureLock != nullptr) {
@@ -426,6 +445,13 @@ void MovieTexture_Generic::SetPosition(float fSeconds)
 	LOG->Trace("Seek to %f", fSeconds);
 	m_fClock = 0;
 	m_pDecoder->Rewind();
+	m_iRewindState = 1;
+
+	// Show the first frame now, so the old frame isn't drawn until the next update.
+	if (!m_failure && m_pDecoder->IsCurrentFrameReady()) {
+		m_iRewindState = 2;
+		UpdateFrame();
+	}
 }
 
 std::uintptr_t MovieTexture_Generic::GetTexHandle() const

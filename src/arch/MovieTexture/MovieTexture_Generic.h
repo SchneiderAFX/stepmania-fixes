@@ -126,6 +126,10 @@ private:
 	/* The time the movie is actually at: */
 	float m_fClock;
 
+	/* After a rewind: 0 = normal playback, 1 = waiting for the first frame,
+	 * 2 = first frame shown, waiting for the decoder to have the next one. */
+	int m_iRewindState = 0;
+
 	void UpdateFrame();
 
 	void CreateTexture();

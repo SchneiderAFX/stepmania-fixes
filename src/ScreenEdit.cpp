@@ -1203,18 +1203,23 @@ static bool EnabledIfSet2GlobalBGAnimation();
 static bool EnabledIfSet2GlobalMovie();
 static bool EnabledIfSet2GlobalMovieSongGroup();
 static bool EnabledIfSet2GlobalMovieSongGroupAndGenre();
+/** @brief Rate row for the background change menu: 0% to 400% in steps of 1%. */
+static MenuRowDef MakeBGChangeRateRow()
+{
+	std::vector<RString> choices;
+	for( int i = 0; i <= 400; ++i )
+		choices.push_back( ssprintf("%d%%", i) );
+	// default choice: 100%
+	return MenuRowDef( ScreenEdit::rate, "Rate", true, EditMode_Full, true, false, 100, choices );
+}
+
 static MenuDef g_BackgroundChange(
 	"ScreenMiniMenuBackgroundChange",
 	MenuRowDef(ScreenEdit::layer,
 		"Layer",
 		false,
 		EditMode_Full, true, false, 0, "" ),
-	MenuRowDef(ScreenEdit::rate,
-		"Rate",
-		true,
-		EditMode_Full, true, false, 10, "0%","10%","20%","30%","40%","50%",
-		"60%","70%","80%","90%","100%","120%","140%","160%","180%","200%",
-		"220%","240%","260%","280%","300%","350%","400%" ),
+	MakeBGChangeRateRow(),
 	MenuRowDef(ScreenEdit::transition,
 		"Force Transition",
 		true,
@@ -3741,15 +3746,13 @@ void ScreenEdit::HandleScreenMessage( const ScreenMessage SM )
 	}
 	else if ( SM == SM_BackFromTimeSignatureChange && !ScreenTextEntry::s_bCancelledLast )
 	{
-		float fNum;
-		int iDen;
+		int iNum, iDen;
 
-		// Accepts "4/4", "4 / 4", "7/8", "3.5/4", etc. The numerator can be
-		// fractional (3.5/4, 0.5/4); both values must be positive.
-		if (sscanf(ScreenTextEntry::s_sLastAnswer.c_str(), " %f / %d ", &fNum, &iDen) == 2
-			&& fNum > 0 && iDen > 0)
+		// Accepts "4/4", "4 / 4", "7/8", etc. Both values must be positive.
+		if (sscanf(ScreenTextEntry::s_sLastAnswer.c_str(), " %d / %d ", &iNum, &iDen) == 2
+			&& iNum > 0 && iDen > 0)
 		{
-			GetAppropriateTimingForUpdate().AddSegment( TimeSignatureSegment(GetRow(), fNum, iDen) );
+			GetAppropriateTimingForUpdate().AddSegment( TimeSignatureSegment(GetRow(), iNum, iDen) );
 			SetDirty( true );
 		}
 	}
@@ -4785,7 +4788,7 @@ void ScreenEdit::DisplayTimingMenu()
 	g_TimingDataInformation.rows[delay].SetOneUnthemedChoice( std::to_string(pTime.GetDelayAtRow( row ) ) );
 	{
 		const TimeSignatureSegment *pSig = pTime.GetTimeSignatureSegmentAtRow( row );
-		g_TimingDataInformation.rows[time_signature].SetOneUnthemedChoice( ssprintf("%g / %d", pSig->GetNumF(), pSig->GetDen() ) );
+		g_TimingDataInformation.rows[time_signature].SetOneUnthemedChoice( ssprintf("%d / %d", pSig->GetNum(), pSig->GetDen() ) );
 	}
 
 	g_TimingDataInformation.rows[label].SetOneUnthemedChoice( pTime.GetLabelAtRow( row ).c_str() );
@@ -5861,8 +5864,8 @@ void ScreenEdit::HandleTimingDataInformationChoice( TimingDataInformationChoice 
 		ScreenTextEntry::TextEntry(
 			SM_BackFromTimeSignatureChange,
 			ENTER_TIME_SIGNATURE_VALUE,
-			ssprintf( "%g/%d", pSig->GetNumF(), pSig->GetDen() ),
-			10
+			ssprintf( "%d/%d", pSig->GetNum(), pSig->GetDen() ),
+			7
 			);
 		break;
 	}

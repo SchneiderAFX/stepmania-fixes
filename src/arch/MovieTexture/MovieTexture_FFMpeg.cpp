@@ -220,6 +220,7 @@ int MovieDecoder_FFMpeg::DecodeNextFrame()
 		return 0;
 	}
 
+	const bool was_first_frame = first_frame_;
 	status = DecodePacketInBuffer(*holder);
 	if (first_frame_) {
 		first_frame_ = false;
@@ -234,7 +235,16 @@ int MovieDecoder_FFMpeg::DecodeNextFrame()
 	std::lock_guard<std::mutex> lock(queue_mutex_);
 	// A rewind while this frame was being decoded makes it stale.
 	if (decode_generation_ == generation_) {
-		frame_queue_.push_back(std::move(holder));
+		if (was_first_frame && !first_frame_cache_ && holder->decoded && !holder->skip) {
+			first_frame_cache_ = std::make_unique<FrameHolder>(*holder);
+		}
+		if (drop_next_frame_) {
+			// Rewind() already queued the cached copy of this frame.
+			drop_next_frame_ = false;
+		}
+		else {
+			frame_queue_.push_back(std::move(holder));
+		}
 	}
 	return status;
 }
@@ -258,6 +268,8 @@ int MovieDecoder_FFMpeg::DecodeMovie()
 			if (rewind_pending_) {
 				rewind_pending_ = false;
 				rewind = true;
+				drop_next_frame_ = drop_first_frame_;
+				drop_first_frame_ = false;
 			}
 			decode_generation_ = generation_;
 		}
@@ -267,8 +279,12 @@ int MovieDecoder_FFMpeg::DecodeMovie()
 			// Keep showing the last frame instead of looping.
 			std::lock_guard<std::mutex> lock(queue_mutex_);
 			if (decode_generation_ == generation_) {
+				// Don't leave the cached first frame behind: it would make the
+				// movie loop forever on that single frame.
+				frame_queue_.clear();
 				reached_end_ = true;
 			}
+			drop_next_frame_ = false;
 			continue;
 		}
 
@@ -707,6 +723,13 @@ void MovieDecoder_FFMpeg::Rewind()
 	rewind_pending_ = true;
 	++generation_;
 	frames_shown_ = 0;
+	drop_first_frame_ = false;
+	if (first_frame_cache_) {
+		// Show the first frame right away; the decoding thread seeks back and
+		// continues from the second frame.
+		frame_queue_.push_back(std::make_unique<FrameHolder>(*first_frame_cache_));
+		drop_first_frame_ = true;
+	}
 	queue_cv_.notify_all();
 }
 

@@ -165,6 +165,15 @@ private:
 	unsigned decode_generation_ = 0;
 	// Frames shown since the movie was opened or rewound (main thread only).
 	int frames_shown_ = 0;
+	// A copy of the first frame of the movie (guarded by queue_mutex_), so that
+	// a rewind can show it at once instead of waiting for the decoding thread to
+	// seek back and decode it again.
+	std::unique_ptr<FrameHolder> first_frame_cache_;
+	// Rewind() queued the cached first frame, so the decoding thread has to drop
+	// the first frame it decodes after seeking (guarded by queue_mutex_).
+	bool drop_first_frame_ = false;
+	// Same, as picked up by the decoding thread (decoding thread only).
+	bool drop_next_frame_ = false;
 
 	int current_packet_offset_;
 
