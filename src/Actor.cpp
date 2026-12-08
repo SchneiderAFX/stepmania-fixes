@@ -1094,6 +1094,12 @@ void Actor::ScaleTo( const RectF &rect, StretchType st )
 	SetZoom( fNewZoom );
 }
 
+void Actor::StartMusicClockAt( float fSeconds )
+{
+	if( m_EffectClock == CLOCK_BGM_TIME || m_EffectClock == CLOCK_BGM_TIME_NO_OFFSET )
+		m_fSecsIntoEffect = fSeconds;
+}
+
 void Actor::SetEffectClockString( const RString &s )
 {
 	if     (s.EqualsNoCase("timer"))	this->SetEffectClock( CLOCK_TIMER );

@@ -130,6 +130,15 @@ private:
 	 * 2 = first frame shown, waiting for the decoder to have the next one. */
 	int m_iRewindState = 0;
 
+	/* How long showing each frame took on the main thread, logged when the
+	 * movie is closed: converting it (GetFrame) and uploading it. A weak CPU
+	 * or GPU shows here before it shows as skipped frames. */
+	struct FrameCost
+	{
+		int iFrames = 0;
+		double fConvertSum = 0, fConvertMax = 0, fUploadSum = 0, fUploadMax = 0;
+	} m_FrameCost;
+
 	void UpdateFrame();
 
 	void CreateTexture();

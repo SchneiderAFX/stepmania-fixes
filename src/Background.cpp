@@ -811,6 +811,13 @@ void BackgroundImpl::Layer::UpdateCurBGChange( const Song *pSong, float fLastMus
 
 		/* This is affected by the music rate. */
 		fDeltaTime = fCurrentTime - fStartSecond;
+
+		/* Movies use effectclock("music"), so they ignore fDeltaTime and step
+		 * by the music time instead. Right after InitState that step counts
+		 * from 0, which would start a movie whose change begins N seconds into
+		 * the song N seconds into the movie (it then plays fast until it gets
+		 * there). Count it from the start of the change, like fDeltaTime. */
+		m_pCurrentBGA->StartMusicClockAt( fStartSecond );
 	}
 
 	if( m_pFadingBGA )

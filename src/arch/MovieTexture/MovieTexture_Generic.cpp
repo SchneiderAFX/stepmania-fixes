@@ -10,6 +10,8 @@
 #include "RageUtil.h"
 #include "Sprite.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 
@@ -81,6 +83,15 @@ RString MovieTexture_Generic::Init()
 
 MovieTexture_Generic::~MovieTexture_Generic()
 {
+	if( m_FrameCost.iFrames > 0 )
+	{
+		const FrameCost &c = m_FrameCost;
+		LOG->Trace( "Movie \"%s\": %d frames shown; per frame, converting %.2f ms (max %.2f), uploading %.2f ms (max %.2f)",
+			GetID().filename.c_str(), c.iFrames,
+			1000 * c.fConvertSum / c.iFrames, 1000 * c.fConvertMax,
+			1000 * c.fUploadSum / c.iFrames, 1000 * c.fUploadMax );
+	}
+
 	if (m_pDecoder) {
 		m_pDecoder->Cancel();
 		// There is no decoding thread if Init() failed before starting it.
@@ -367,6 +378,9 @@ void MovieTexture_Generic::UpdateFrame()
 		return;
 	}
 
+	using Clock = std::chrono::steady_clock;
+	const Clock::time_point start = Clock::now();
+
 	if(m_pTextureLock != nullptr)
 	{
 		std::uintptr_t iHandle = m_pTextureIntermediate != nullptr ? m_pTextureIntermediate->GetTexHandle(): this->GetTexHandle();
@@ -388,6 +402,8 @@ void MovieTexture_Generic::UpdateFrame()
 	if (m_pTextureLock != nullptr) {
 		m_pTextureLock->Unlock(m_pSurface, true);
 	}
+
+	const Clock::time_point converted = Clock::now();
 
 	if (m_pRenderTarget != nullptr)
 	{
@@ -414,6 +430,14 @@ void MovieTexture_Generic::UpdateFrame()
 				m_iImageWidth, m_iImageHeight);
 		}
 	}
+
+	const double fConvert = std::chrono::duration<double>( converted - start ).count();
+	const double fUpload = std::chrono::duration<double>( Clock::now() - converted ).count();
+	++m_FrameCost.iFrames;
+	m_FrameCost.fConvertSum += fConvert;
+	m_FrameCost.fConvertMax = std::max( m_FrameCost.fConvertMax, fConvert );
+	m_FrameCost.fUploadSum += fUpload;
+	m_FrameCost.fUploadMax = std::max( m_FrameCost.fUploadMax, fUpload );
 }
 
 static EffectMode EffectModes[] =

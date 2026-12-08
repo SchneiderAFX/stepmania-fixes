@@ -88,6 +88,13 @@ void ActorFrame::InitState()
 	Actor::InitState();
 }
 
+void ActorFrame::StartMusicClockAt( float fSeconds )
+{
+	for( Actor *a : m_SubActors )
+		a->StartMusicClockAt( fSeconds );
+	Actor::StartMusicClockAt( fSeconds );
+}
+
 void ActorFrame::LoadFromNode( const XNode* pNode )
 {
 	if( AutoLoadChildren() )

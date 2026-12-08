@@ -542,6 +542,10 @@ public:
 	void SetEffectOffset( float fTime )		{ m_fEffectOffset = fTime; }
 	void SetEffectClock( EffectClock c )		{ m_EffectClock = c; }
 	void SetEffectClockString( const RString &s );	// convenience
+	/* Actors on a music time clock measure their first effect delta from 0,
+	 * which is the whole song so far. Make it count from fSeconds instead.
+	 * ActorFrame passes this on to its children. */
+	virtual void StartMusicClockAt( float fSeconds );
 
 	void SetEffectMagnitude( RageVector3 vec )	{ m_vEffectMagnitude = vec; }
 	RageVector3 GetEffectMagnitude() const		{ return m_vEffectMagnitude; }

@@ -698,6 +698,13 @@ RString MovieDecoder_FFMpeg::OpenCodec()
 
 void MovieDecoder_FFMpeg::Close()
 {
+	// Init() forgets the swscale context; free it first.
+	if (av_sws_context_)
+	{
+		avcodec::sws_freeContext(av_sws_context_);
+		av_sws_context_ = nullptr;
+	}
+
 	if (av_stream_ && av_stream_codec_->codec)
 	{
 		avcodec::avcodec_close(av_stream_codec_);

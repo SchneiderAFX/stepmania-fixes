@@ -15,6 +15,7 @@ public:
 
 	/** @brief Set up the initial state. */
 	virtual void InitState();
+	virtual void StartMusicClockAt( float fSeconds );
 	void LoadFromNode( const XNode* pNode );
 	virtual ActorFrame *Copy() const;
 

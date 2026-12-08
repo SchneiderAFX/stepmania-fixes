@@ -128,9 +128,17 @@ namespace
 		out.period = SecondsToDuration( fPeriod );
 
 		/* qpcVBlank is in QueryPerformanceCounter time; carry it over to
-		 * FrameClock through the current time of both. */
+		 * FrameClock through the current time of both.
+		 *
+		 * The vblank may be old: in fullscreen DWM stops composing and only
+		 * updates it now and then (about once a minute was seen). The refresh
+		 * keeps its rate meanwhile, and the period is exact (whole counter
+		 * ticks, at most 50 ns off per refresh with a 10 MHz counter), so the
+		 * pacing counts whole periods on from it: two minutes later it is
+		 * under a millisecond off, even at 144 Hz. An older one, or one from
+		 * the future, isn't used. */
 		const double fSinceVBlank = double( LONGLONG(counter.QuadPart) - LONGLONG(info.qpcVBlank) ) / double( freq.QuadPart );
-		out.bHaveVBlank = info.qpcVBlank != 0 && std::abs( fSinceVBlank ) < 1.0;
+		out.bHaveVBlank = info.qpcVBlank != 0 && fSinceVBlank > -1.0 && fSinceVBlank < 2 * 60.0;
 		out.vblank = now - SecondsToDuration( fSinceVBlank );
 		return true;
 	}
