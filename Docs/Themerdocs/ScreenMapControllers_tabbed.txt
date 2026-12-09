@@ -1,0 +1,155 @@
+ScreenMapControllers: the tabbed layout
+=======================================
+
+ScreenMapControllers (the key config screen) has two layouts:
+
+- Tabbed (default): one tab per player, the buttons grouped in sections
+  (game buttons, menu buttons, system buttons) with a keycap for each slot,
+  and the actions (Clear, Assign List, Reload, Save, Exit) in a bar at the
+  bottom.
+- Classic: both players side by side in one scrolling list, as in older
+  StepMania versions.
+
+The metric TabbedLayout in [ScreenMapControllers] picks the layout. _fallback
+sets it to true; set it to false in a theme to keep the classic list.
+
+Compatibility
+-------------
+StepMania builds that don't have the tabbed layout ignore TabbedLayout and
+every metric and graphic listed below, and show the classic list with the
+classic metrics (MappedToP1S1Command, LineScrollerOnCommand, ...). So a theme
+can ship both: the tabbed metrics and graphics for builds that have them, and
+the classic metrics for the ones that don't. The tabbed layout never reads the
+classic metrics, and the classic layout never reads the tabbed ones.
+
+The default graphics use functions from _fallback/Scripts/04
+MapControllers.lua (MapControllersMetric, RoundRectVertices and SetRoundRect;
+SetRoundRect(amv, width, height, radius, steps, top, bottom) also draws cut
+corners and gradients, for themes that make their own graphics). If a theme copies
+them into its own folder to run on a build without the tabbed layout, they
+are never loaded there, so nothing is needed for that case.
+
+Controls
+--------
+Up/Down move between rows: the tabs, the buttons, and the action bar.
+Left/Right change the tab on the tab row, the slot on a button's row, and the
+button on the action bar. Page Up/Page Down change the tab from any row.
+Enter assigns, Space/Delete/Backspace clears, M marks a slot for Assign List,
+Escape leaves.
+
+Metrics (all in [ScreenMapControllers])
+---------------------------------------
+Layout, read by the screen:
+  PanelX, PanelY              center of the panel
+  PanelWidth, PanelHeight     size of the panel
+  TabBarHeight                height of the tab bar, at the top of the panel
+  ActionBarHeight             height of the action bar, at the bottom
+  RowHeight                   height of a button's row
+  SectionHeight               height of a section title
+  Slot1X, Slot2X, Slot3X      keycap columns, from the panel's center
+  TabWidth, TabY              tab width, and y from the tab bar's center
+  TabP1X, TabP2X              tab x, from the tab bar's center
+  ColumnLabelY                y of the slot names, from the tab bar's center
+  ColumnLabel1Command..3      commands for the slot names (BitmapTexts)
+  ActionButtonWidth           width of each action button
+  Action<Name>X               x of each action button, from the action bar's
+                              center; <Name> is Clear, SetList, Reload, Save
+                              or Exit
+  ListOnCommand, ListOffCommand, TabBarOnCommand, TabBarOffCommand,
+  ActionBarOnCommand, ActionBarOffCommand
+                              On/Off commands of the three parts
+
+The _fallback defaults fill the screen: PanelWidth is SCREEN_WIDTH-48, and
+the columns, tabs and buttons are placed as fractions of PanelWidth, so a
+theme that only changes PanelWidth gets everything moved with it. StepMania
+draws on a 480 pixel tall screen at any resolution, so the layout looks the
+same at every resolution.
+
+Look, read only by the default graphics (a theme that replaces a graphic
+doesn't need them):
+  Corners: PanelCornerRadius, TabCornerRadius, KeycapCornerRadius,
+    ButtonCornerRadius (0 = square), and CornerSteps (1 = cut diagonally,
+    5 = round).
+  Sizes: TabHeight, KeycapHeight, KeycapMaxWidth, ButtonHeight. The text of
+    every graphic is sized from its height (and the section and row text from
+    SectionHeight and RowHeight), so there are no text zoom metrics.
+  Panel: PanelColor, PanelBottomColor (vertical gradient), PanelBorderColor,
+    PanelBorderWidth (0 = no border), PanelLineColor, HintColor.
+  Rows: SectionTextColor, RowTextColor, RowSecondaryTextColor, RowColor,
+    RowAltColor, RowFocusColor.
+  Tabs: TabColor, TabTextColor, TabSelectedColor, TabSelectedTextColor.
+  Keycaps: FocusRingColor, KeycapColor, KeycapFocusColor, KeycapShadowColor,
+    KeycapTextColor, KeycapFocusTextColor, KeycapEmptyColor,
+    KeycapEmptyTextColor, KeycapMarkColor, FixedSlotAlpha.
+  Buttons: ButtonColor, ButtonFocusColor, ButtonTextColor,
+    ButtonPrimaryColor, ButtonPrimaryFocusColor, ButtonPrimaryTextColor
+    (the primary button is Save).
+
+The default theme is an example of a look made with metrics only: it gives
+the panel the yellow page of its options screens with square corners, and
+ends the panel above its footer.
+
+The warning shown when the screen opens is controlled by LockInputSecs and
+AutoDismissWarningSecs, in both layouts. _fallback sets both to 0, which skips
+the warning.
+A theme with its own "ScreenMapControllers warning" graphic should give it a
+NeverShowCommand (e.g. visible,false) when it turns the warning off: older
+StepMania versions hibernate a warning that has none for 16777216 seconds,
+and on a theme with WaitForChildrenBeforeTweeningOut=true the screen then
+never tweens out. This build hides it instead, so it doesn't matter here.
+
+Graphics
+--------
+Each part is a graphic the theme can replace by putting a file with the same
+name in its own Graphics folder (a .lua, or a sprite or model). The screen
+talks to them with commands; params are passed as a table to the command.
+
+"ScreenMapControllers panel"
+  Behind everything, centered on PanelX/PanelY.
+  Set { Width, Height, TabBarHeight, ActionBarHeight }
+
+"ScreenMapControllers tab"  (one per player, named TabP1, TabP2)
+  Set { Text, Width }        Text is the player's name
+  Select / Unselect          the tab was opened / closed
+  GainFocus / LoseFocus      the cursor is on / left the tab row
+
+"ScreenMapControllers section"  (one per section, named Section)
+  Set { Text, Width, Height }
+  Origin at the middle of the section's area.
+
+"ScreenMapControllers row"  (one per button, named Row)
+  Set { Text, Secondary, Index, Width, Height }
+      Text is the button's name; Secondary is the menu button it also works
+      as ("" if none); Index counts the rows of its section from 0, for
+      alternating backgrounds.
+  GainFocus / LoseFocus      the cursor is on / left the row
+  Origin at the middle of the row, x 0 at the panel's center.
+
+"ScreenMapControllers keycap"  (one per player and slot, named Keycap)
+  Set { Text, Mapped, Fixed }
+      Text is the key ("" when nothing is mapped); Fixed is true for the
+      third slot, the default mapping, which can't be changed. Set comes after
+      every key press, not only when the key changed.
+  GainFocus / LoseFocus      the cursor is on / left the slot
+  Waiting                    Enter was pressed; waiting for a key
+  MappedInput                a key was assigned
+  GainMark / LoseMark        the slot was added to / removed from the list
+                             for Assign List (M key)
+  Only the keycaps of the open tab are visible.
+
+"ScreenMapControllers actionbutton"  (named Clear, SetList, Reload, Save, Exit)
+  Set { Text, Width }        Text is the ActionClear, ActionSetList... string
+  GainFocus / LoseFocus
+
+Strings (in [ScreenMapControllers] of the language files): SectionGame,
+SectionMenu, SectionSystem, TabHint, plus Primary, Secondary, Default and the
+Action strings shared with the classic layout.
+
+Example: a theme that keeps the layout but uses its own option row frames
+would add "Graphics/ScreenMapControllers row.lua" that loads its frame and
+resizes it on Set, and could recolor everything else from metrics.ini:
+
+  [ScreenMapControllers]
+  KeycapColor=color("#ffd34d")
+  TabSelectedColor=color("#ffd34d")
+  PanelColor=color("0,0,0,0.75")

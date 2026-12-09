@@ -1,5 +1,9 @@
 return Def.ActorFrame{
 	InitCommand=cmd(x,SCREEN_CENTER_X;y,SCREEN_CENTER_Y),
+	-- Played instead of TweenOn when AutoDismissWarningSecs is 0. Older
+	-- StepMania versions hibernate a warning without it, which can keep the
+	-- screen from ever tweening out.
+	NeverShowCommand=cmd(visible,false),
 	Def.Quad{
 		InitCommand=cmd(zoomto,SCREEN_WIDTH,SCREEN_HEIGHT;diffuse,Color.Black),
 		TweenOnCommand=cmd(diffusealpha,1;linear,0.5;diffusealpha,0.8),

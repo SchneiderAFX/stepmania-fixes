@@ -10,6 +10,7 @@
 #include "InputEventPlus.h"
 #include "LocalizedString.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <vector>
 
@@ -30,6 +31,12 @@ ScreenMapControllers::ScreenMapControllers()
 {
 	m_InSetListMode= false;
 	m_ChangeOccurred= false;
+	m_bTabbed= false;
+	m_fListTop= 0;
+	m_fListHeight= 0;
+	m_fListScroll= 0;
+	m_CurAction= 0;
+	m_ShownController= -1;
 	this->SubscribeToMessage( Message_AutoJoyMappingApplied );
 }
 
@@ -48,6 +55,23 @@ static LocalizedString SLOT_NAMES[3]= {
 	LocalizedString("ScreenMapControllers", "Default")
 };
 static LocalizedString KEYNAME("ScreenMapControllers", "KeyName");
+
+// Sections of the tabbed layout, in the order they are listed.
+enum MapSection { MapSection_Game, MapSection_Menu, MapSection_System, NUM_MapSection };
+static LocalizedString SECTION_NAMES[NUM_MapSection]= {
+	LocalizedString("ScreenMapControllers", "SectionGame"),
+	LocalizedString("ScreenMapControllers", "SectionMenu"),
+	LocalizedString("ScreenMapControllers", "SectionSystem")
+};
+static MapSection SectionOfButton( GameButton gb )
+{
+	if( gb >= GAME_BUTTON_NEXT )
+		return MapSection_Game;
+	if( gb >= GAME_BUTTON_MENULEFT && gb <= GAME_BUTTON_BACK )
+		return MapSection_Menu;
+	return MapSection_System;
+}
+
 void ScreenMapControllers::Init()
 {
 	ScreenWithMenuElements::Init();
@@ -86,118 +110,129 @@ void ScreenMapControllers::Init()
 		}
 	}
 
-	// slot names row
+	m_bTabbed= THEME->HasMetric( m_sName, "TabbedLayout" ) &&
+		THEME->GetMetricB( m_sName, "TabbedLayout" );
+	if( m_bTabbed )
 	{
-		m_Line.push_back(new ActorFrame);
-		FOREACH_ENUM( GameController,  c )
-		{
-			BitmapText &text = m_textLabel[c];
-			text.LoadFromFont( THEME->GetPathF(m_sName,"title") );
-			PlayerNumber pn = (PlayerNumber)c;
-			text.SetName( "Label"+PlayerNumberToString(pn) );
-			RString sText = ssprintf(PLAYER_SLOTS.GetValue(), PlayerNumberToLocalizedString(pn).c_str());
-			text.SetText( sText );
-			ActorUtil::LoadAllCommands( text, m_sName );
-			m_Line.back()->AddChild( &m_textLabel[c] );
-		}
-		m_LineScroller.AddChild(m_Line.back());
+		InitTabbed();
 	}
-	// header row
+	else
 	{
-		m_Line.push_back(new ActorFrame);
-		m_ListHeaderCenter.LoadFromFont(THEME->GetPathF(m_sName, "title"));
-		m_ListHeaderCenter.SetName("ListHeaderCenter");
-		m_ListHeaderCenter.SetText(KEYNAME);
-		ActorUtil::LoadAllCommands(m_ListHeaderCenter, m_sName);
-		m_Line.back()->AddChild(&m_ListHeaderCenter);
-		FOREACH_ENUM(GameController,  c)
+		// slot names row
 		{
-			for(int s= 0; s < NUM_SHOWN_GAME_TO_DEVICE_SLOTS; ++s)
+			m_Line.push_back(new ActorFrame);
+			FOREACH_ENUM( GameController,  c )
 			{
-				BitmapText& text= m_ListHeaderLabels[c][s];
-				text.LoadFromFont(THEME->GetPathF(m_sName, "title"));
-				text.SetName("ListHeader");
-				text.SetText(SLOT_NAMES[s]);
-				text.RunCommands(THEME->GetMetricA(
-						m_sName, ssprintf("ListHeaderP%iS%iCommand", c+1, s+1)));
-				ActorUtil::LoadAllCommands(text, m_sName);
-				m_Line.back()->AddChild(&text);
+				BitmapText &text = m_textLabel[c];
+				text.LoadFromFont( THEME->GetPathF(m_sName,"title") );
+				PlayerNumber pn = (PlayerNumber)c;
+				text.SetName( "Label"+PlayerNumberToString(pn) );
+				RString sText = ssprintf(PLAYER_SLOTS.GetValue(), PlayerNumberToLocalizedString(pn).c_str());
+				text.SetText( sText );
+				ActorUtil::LoadAllCommands( text, m_sName );
+				m_Line.back()->AddChild( &m_textLabel[c] );
 			}
+			m_LineScroller.AddChild(m_Line.back());
 		}
-		m_LineScroller.AddChild(m_Line.back());
-	}
-
-	// normal rows
-	for( unsigned b=0; b<m_KeysToMap.size(); b++ )
-	{
-		m_Line.push_back(new ActorFrame);
-		KeyToMap *pKey = &m_KeysToMap[b];
-
+		// header row
 		{
-			BitmapText *pName = new BitmapText;
-			pName->SetName( "Primary" );
-			pName->LoadFromFont( THEME->GetPathF(m_sName,"title") );
-			RString sText = GameButtonToLocalizedString( INPUTMAPPER->GetInputScheme(), pKey->m_GameButton );
-			pName->SetText( sText );
-			ActorUtil::LoadAllCommands( *pName, m_sName );
-			m_Line.back()->AddChild( pName );
-		}
-		{
-			BitmapText *pSecondary = new BitmapText;
-			pSecondary->SetName( "Secondary" );
-			pSecondary->LoadFromFont( THEME->GetPathF(m_sName,"title") );
-			GameButton mb = INPUTMAPPER->GetInputScheme()->GameButtonToMenuButton( pKey->m_GameButton );
-			RString sText;
-			if( mb != GameButton_Invalid && mb != pKey->m_GameButton )
-				sText = GameButtonToLocalizedString( INPUTMAPPER->GetInputScheme(), mb );
-			ActorUtil::LoadAllCommands( *pSecondary, m_sName );
-			pSecondary->SetText( sText );
-			m_Line.back()->AddChild( pSecondary );
-		}
-
-		FOREACH_ENUM( GameController,  c )
-		{
-			for( int s=0; s<NUM_SHOWN_GAME_TO_DEVICE_SLOTS; s++ )
+			m_Line.push_back(new ActorFrame);
+			m_ListHeaderCenter.LoadFromFont(THEME->GetPathF(m_sName, "title"));
+			m_ListHeaderCenter.SetName("ListHeaderCenter");
+			m_ListHeaderCenter.SetText(KEYNAME);
+			ActorUtil::LoadAllCommands(m_ListHeaderCenter, m_sName);
+			m_Line.back()->AddChild(&m_ListHeaderCenter);
+			FOREACH_ENUM(GameController,  c)
 			{
-				pKey->m_textMappedTo[c][s] = new BitmapText;
-				pKey->m_textMappedTo[c][s]->SetName( "MappedTo" );
-				pKey->m_textMappedTo[c][s]->LoadFromFont( THEME->GetPathF(m_sName,"entry") );
-				pKey->m_textMappedTo[c][s]->RunCommands( MAPPED_TO_COMMAND(c,s) );
-				ActorUtil::LoadAllCommands( *pKey->m_textMappedTo[c][s], m_sName );
-				m_Line.back()->AddChild( pKey->m_textMappedTo[c][s] );
+				for(int s= 0; s < NUM_SHOWN_GAME_TO_DEVICE_SLOTS; ++s)
+				{
+					BitmapText& text= m_ListHeaderLabels[c][s];
+					text.LoadFromFont(THEME->GetPathF(m_sName, "title"));
+					text.SetName("ListHeader");
+					text.SetText(SLOT_NAMES[s]);
+					text.RunCommands(THEME->GetMetricA(
+							m_sName, ssprintf("ListHeaderP%iS%iCommand", c+1, s+1)));
+					ActorUtil::LoadAllCommands(text, m_sName);
+					m_Line.back()->AddChild(&text);
+				}
 			}
+			m_LineScroller.AddChild(m_Line.back());
 		}
-		m_Line.back()->DeleteChildrenWhenDone();
-		m_Line.back()->SetName( "Line" );
-		ActorUtil::LoadAllCommands(m_Line.back(), m_sName);
-		m_LineScroller.AddChild(m_Line.back());
+
+		// normal rows
+		for( unsigned b=0; b<m_KeysToMap.size(); b++ )
+		{
+			m_Line.push_back(new ActorFrame);
+			KeyToMap *pKey = &m_KeysToMap[b];
+			pKey->m_pRow= nullptr;
+
+			{
+				BitmapText *pName = new BitmapText;
+				pName->SetName( "Primary" );
+				pName->LoadFromFont( THEME->GetPathF(m_sName,"title") );
+				RString sText = GameButtonToLocalizedString( INPUTMAPPER->GetInputScheme(), pKey->m_GameButton );
+				pName->SetText( sText );
+				ActorUtil::LoadAllCommands( *pName, m_sName );
+				m_Line.back()->AddChild( pName );
+			}
+			{
+				BitmapText *pSecondary = new BitmapText;
+				pSecondary->SetName( "Secondary" );
+				pSecondary->LoadFromFont( THEME->GetPathF(m_sName,"title") );
+				GameButton mb = INPUTMAPPER->GetInputScheme()->GameButtonToMenuButton( pKey->m_GameButton );
+				RString sText;
+				if( mb != GameButton_Invalid && mb != pKey->m_GameButton )
+					sText = GameButtonToLocalizedString( INPUTMAPPER->GetInputScheme(), mb );
+				ActorUtil::LoadAllCommands( *pSecondary, m_sName );
+				pSecondary->SetText( sText );
+				m_Line.back()->AddChild( pSecondary );
+			}
+
+			FOREACH_ENUM( GameController,  c )
+			{
+				for( int s=0; s<NUM_SHOWN_GAME_TO_DEVICE_SLOTS; s++ )
+				{
+					pKey->m_textMappedTo[c][s] = new BitmapText;
+					pKey->m_textMappedTo[c][s]->SetName( "MappedTo" );
+					pKey->m_textMappedTo[c][s]->LoadFromFont( THEME->GetPathF(m_sName,"entry") );
+					pKey->m_textMappedTo[c][s]->RunCommands( MAPPED_TO_COMMAND(c,s) );
+					ActorUtil::LoadAllCommands( *pKey->m_textMappedTo[c][s], m_sName );
+					m_Line.back()->AddChild( pKey->m_textMappedTo[c][s] );
+					pKey->m_Slot[c][s]= pKey->m_textMappedTo[c][s];
+				}
+			}
+			m_Line.back()->DeleteChildrenWhenDone();
+			m_Line.back()->SetName( "Line" );
+			ActorUtil::LoadAllCommands(m_Line.back(), m_sName);
+			m_LineScroller.AddChild(m_Line.back());
+		}
+
+	#define ADD_ACTION(index, a, b, c, d, e) \
+		m_Line.push_back(new ActorFrame);	\
+		m_Actions[index].Load(a, b, c, d, e);
+
+		m_Actions.resize(5);
+		ADD_ACTION(0, m_sName, "Clear", &ScreenMapControllers::ClearToDefault,
+			m_Line.back(), &m_LineScroller);
+		ADD_ACTION(1, m_sName, "Reload", &ScreenMapControllers::ReloadFromDisk,
+			m_Line.back(), &m_LineScroller);
+		ADD_ACTION(2, m_sName, "Save", &ScreenMapControllers::SaveToDisk,
+			m_Line.back(), &m_LineScroller);
+		ADD_ACTION(3, m_sName, "SetList", &ScreenMapControllers::SetListMode,
+			m_Line.back(), &m_LineScroller);
+		ADD_ACTION(4, m_sName, "Exit", &ScreenMapControllers::ExitAction,
+			m_Line.back(), &m_LineScroller);
+	#undef ADD_ACTION
+
+		m_MaxDestItem= (1 + m_KeysToMap.size() + m_Actions.size()) -
+			THEME->GetMetricI("ScreenMapControllers", "LinesVisible");
+
+		m_LineScroller.SetName( "LineScroller" );
+		ActorUtil::LoadAllCommands( m_LineScroller, m_sName );
+		m_LineScroller.SetNumItemsToDraw( (float) m_LineScroller.GetNumChildren()*2 );
+		m_LineScroller.Load2();
+		this->AddChild( &m_LineScroller );
 	}
-
-#define ADD_ACTION(index, a, b, c, d, e) \
-	m_Line.push_back(new ActorFrame);	\
-	m_Actions[index].Load(a, b, c, d, e);
-
-	m_Actions.resize(5);
-	ADD_ACTION(0, m_sName, "Clear", &ScreenMapControllers::ClearToDefault,
-		m_Line.back(), &m_LineScroller);
-	ADD_ACTION(1, m_sName, "Reload", &ScreenMapControllers::ReloadFromDisk,
-		m_Line.back(), &m_LineScroller);
-	ADD_ACTION(2, m_sName, "Save", &ScreenMapControllers::SaveToDisk,
-		m_Line.back(), &m_LineScroller);
-	ADD_ACTION(3, m_sName, "SetList", &ScreenMapControllers::SetListMode,
-		m_Line.back(), &m_LineScroller);
-	ADD_ACTION(4, m_sName, "Exit", &ScreenMapControllers::ExitAction,
-		m_Line.back(), &m_LineScroller);
-#undef ADD_ACTION
-
-	m_MaxDestItem= (1 + m_KeysToMap.size() + m_Actions.size()) -
-		THEME->GetMetricI("ScreenMapControllers", "LinesVisible");
-
-	m_LineScroller.SetName( "LineScroller" );
-	ActorUtil::LoadAllCommands( m_LineScroller, m_sName );
-	m_LineScroller.SetNumItemsToDraw( (float) m_LineScroller.GetNumChildren()*2 );
-	m_LineScroller.Load2();
-	this->AddChild( &m_LineScroller );
 
 	m_NoSetListPrompt.Load(THEME->GetPathG(m_sName, "nosetlistprompt"));
 	m_NoSetListPrompt->SetName("NoSetListPrompt");
@@ -217,8 +252,12 @@ void ScreenMapControllers::Init()
 void ScreenMapControllers::BeginScreen()
 {
 	m_CurController = 0;
-	m_CurButton = 0;
+	// The tabbed layout starts on the first key instead of the tabs.
+	m_CurButton = (m_bTabbed && !m_KeysToMap.empty()) ? 1 : 0;
 	m_CurSlot = 0;
+	m_CurAction = 0;
+	m_ShownController = -1;
+	m_fListScroll = 0;
 
 	ScreenWithMenuElements::BeginScreen();
 
@@ -232,17 +271,18 @@ void ScreenMapControllers::BeginScreen()
 	m_AutoDismissSanitySecs= 0.0f;
 	if(m_AutoDismissWarningSecs > 0.25)
 	{
+		m_Warning->SetVisible(true);
 		m_Warning->PlayCommand("TweenOn");
 	}
 	else
 	{
+		/* Hide the warning instead of hibernating it: hibernation counts as
+		 * tween time, so a theme with WaitForChildrenBeforeTweeningOut would
+		 * wait for it and never leave the screen. */
+		m_Warning->SetVisible(false);
 		if(m_Warning->HasCommand("NeverShow"))
 		{
 			m_Warning->PlayCommand("NeverShow");
-		}
-		else
-		{
-			m_Warning->SetHibernate(16777216.0f);
 		}
 	}
 }
@@ -298,11 +338,11 @@ void ScreenMapControllers::Update( float fDeltaTime )
 		INPUTMAPPER->AddDefaultMappingsForCurrentGameIfUnmapped();
 		m_ChangeOccurred= true;
 
-		BitmapText *pText = pKey->m_textMappedTo[m_CurController][m_CurSlot];
-		pText->PlayCommand("MappedInput");
+		Actor *pSlot = pKey->m_Slot[m_CurController][m_CurSlot];
+		pSlot->PlayCommand("MappedInput");
 		if(m_InSetListMode)
 		{
-			pText->PlayCommand("LoseMark");
+			pSlot->PlayCommand("LoseMark");
 			++m_SetListCurrent;
 			if(m_SetListCurrent == m_SetList.end())
 			{
@@ -476,7 +516,16 @@ bool ScreenMapControllers::Input( const InputEventPlus &input )
 				break;
 			}
 			BeforeChangeFocus();
-			if(m_CurSlot == 0)
+			if(m_bTabbed)
+			{
+				if(CursorOnHeader())
+					--m_CurController;
+				else if(CursorOnAction())
+					--m_CurAction;
+				else
+					--m_CurSlot;
+			}
+			else if(m_CurSlot == 0)
 			{
 				m_CurSlot = NUM_CHANGABLE_SLOTS-1;
 				--m_CurController;
@@ -495,11 +544,23 @@ bool ScreenMapControllers::Input( const InputEventPlus &input )
 				break;
 			}
 			BeforeChangeFocus();
-			m_CurSlot++;
-			if( m_CurSlot > NUM_CHANGABLE_SLOTS-1 )
+			if(m_bTabbed)
 			{
-				m_CurSlot = 0;
-				m_CurController++;
+				if(CursorOnHeader())
+					++m_CurController;
+				else if(CursorOnAction())
+					++m_CurAction;
+				else
+					++m_CurSlot;
+			}
+			else
+			{
+				m_CurSlot++;
+				if( m_CurSlot > NUM_CHANGABLE_SLOTS-1 )
+				{
+					m_CurSlot = 0;
+					m_CurController++;
+				}
 			}
 			AfterChangeFocus();
 			m_soundChange.Play(true);
@@ -526,6 +587,14 @@ bool ScreenMapControllers::Input( const InputEventPlus &input )
 			AfterChangeFocus();
 			m_soundChange.Play(true);
 			bHandled = true;
+			break;
+		case KEY_PGUP: // Switch to the previous player's tab.
+		case KEY_PGDN: // Switch to the next player's tab.
+			if(m_bTabbed)
+			{
+				SwitchController(button == KEY_PGUP ? -1 : +1);
+				bHandled = true;
+			}
 			break;
 		case KEY_ESC: // Quit the screen.
 			ExitAction();
@@ -585,23 +654,35 @@ Actor *ScreenMapControllers::GetActorWithFocus()
 	}
 	if(CursorOnHeader())
 	{
+		if(m_bTabbed)
+		{
+			return m_Tabs[m_CurController];
+		}
 		return &(m_ListHeaderLabels[m_CurController][m_CurSlot]);
 	}
 
 	const KeyToMap *pKey = &m_KeysToMap[CurKeyIndex()];
-	return pKey->m_textMappedTo[m_CurController][m_CurSlot];
+	return pKey->m_Slot[m_CurController][m_CurSlot];
 }
 
 void ScreenMapControllers::BeforeChangeFocus()
 {
 	Actor *pActor = GetActorWithFocus();
 	pActor->PlayCommand( "LoseFocus" );
+	if(CursorOnKey() && m_KeysToMap[CurKeyIndex()].m_pRow != nullptr)
+	{
+		m_KeysToMap[CurKeyIndex()].m_pRow->PlayCommand( "LoseFocus" );
+	}
 }
 
 void ScreenMapControllers::AfterChangeFocus()
 {
 	Actor *pActor = GetActorWithFocus();
 	pActor->PlayCommand( "GainFocus" );
+	if(CursorOnKey() && m_KeysToMap[CurKeyIndex()].m_pRow != nullptr)
+	{
+		m_KeysToMap[CurKeyIndex()].m_pRow->PlayCommand( "GainFocus" );
+	}
 }
 
 void ScreenMapControllers::Refresh()
@@ -613,19 +694,38 @@ void ScreenMapControllers::Refresh()
 			const KeyToMap *pKey = &m_KeysToMap[b];
 			for( int s=0; s<NUM_SHOWN_GAME_TO_DEVICE_SLOTS; s++ )
 			{
-				BitmapText *pText = pKey->m_textMappedTo[p][s];
 				GameInput cur_gi( p, pKey->m_GameButton );
 				DeviceInput di;
-				RString sText = "-----------";
-				if( INPUTMAPPER->GameToDevice( cur_gi, s, di ) )
-					sText = INPUTMAN->GetDeviceSpecificInputString( di );
-				pText->SetText( sText );
+				const bool bMapped = INPUTMAPPER->GameToDevice( cur_gi, s, di );
+				if( m_bTabbed )
+				{
+					// The keycap draws its own placeholder when nothing is mapped.
+					Message msg( "Set" );
+					msg.SetParam( "Text", bMapped ? INPUTMAN->GetDeviceSpecificInputString(di) : RString() );
+					msg.SetParam( "Mapped", bMapped );
+					msg.SetParam( "Fixed", s >= NUM_CHANGABLE_SLOTS );
+					pKey->m_Slot[p][s]->HandleMessage( msg );
+				}
+				else
+				{
+					RString sText = "-----------";
+					if( bMapped )
+						sText = INPUTMAN->GetDeviceSpecificInputString( di );
+					pKey->m_textMappedTo[p][s]->SetText( sText );
+				}
 			}
 		}
 	}
 
-	m_LineScroller.SetDestinationItem(
-		static_cast<float>(std::min(m_CurButton, m_MaxDestItem)));
+	if( m_bTabbed )
+	{
+		UpdateTabbedView();
+	}
+	else
+	{
+		m_LineScroller.SetDestinationItem(
+			static_cast<float>(std::min(m_CurButton, m_MaxDestItem)));
+	}
 }
 
 void ScreenMapControllers::DismissWarning()
@@ -659,16 +759,37 @@ bool ScreenMapControllers::CursorCanGoUp()
 
 bool ScreenMapControllers::CursorCanGoDown()
 {
+	// The tabbed layout has all the actions on one row.
+	if(m_bTabbed)
+	{
+		return m_CurButton < m_KeysToMap.size() + 1;
+	}
 	return m_CurButton < m_KeysToMap.size() + m_Actions.size();
 }
 
 bool ScreenMapControllers::CursorCanGoLeft()
 {
+	if(m_bTabbed)
+	{
+		if(CursorOnHeader())
+			return m_CurController > 0;
+		if(CursorOnAction())
+			return m_CurAction > 0;
+		return m_CurSlot > 0;
+	}
 	return !CursorOnAction() && (m_CurSlot > 0 || m_CurController > 0);
 }
 
 bool ScreenMapControllers::CursorCanGoRight()
 {
+	if(m_bTabbed)
+	{
+		if(CursorOnHeader())
+			return m_CurController < NUM_GameController-1;
+		if(CursorOnAction())
+			return m_CurAction < m_Actions.size()-1;
+		return m_CurSlot < NUM_CHANGABLE_SLOTS-1;
+	}
 	return !CursorOnAction() && (m_CurSlot < NUM_CHANGABLE_SLOTS-1 ||
 		m_CurController < NUM_GameController-1);
 }
@@ -681,6 +802,10 @@ int ScreenMapControllers::CurKeyIndex()
 
 int ScreenMapControllers::CurActionIndex()
 {
+	if(m_bTabbed)
+	{
+		return m_CurAction;
+	}
 	// Subtract the header row and the keys.
 	return m_CurButton - 1 - m_KeysToMap.size();
 }
@@ -695,8 +820,7 @@ void ScreenMapControllers::SetCursorFromSetListCurrent()
 void ScreenMapControllers::StartWaitingForPress()
 {
 	const KeyToMap *pKey = &m_KeysToMap[CurKeyIndex()];
-	BitmapText *pText = pKey->m_textMappedTo[m_CurController][m_CurSlot];
-	pText->PlayCommand( "Waiting" );
+	pKey->m_Slot[m_CurController][m_CurSlot]->PlayCommand( "Waiting" );
 	m_WaitingForPress.Touch();
 	m_DeviceIToMap.MakeInvalid();
 }
@@ -834,6 +958,271 @@ void ScreenMapControllers::ActionRow::Load(RString const& scr_name,
 	ActorUtil::LoadAllCommands(*m_actor, scr_name);
 	line->AddChild(m_actor);
 	scroller->AddChild(line);
+}
+
+// ActorUtil::MakeActor returns nullptr for an actor that shouldn't be shown.
+static Actor *MakeActorOrEmpty( const RString &sPath, Actor *pParent )
+{
+	Actor *pActor= ActorUtil::MakeActor( sPath, pParent );
+	return pActor != nullptr ? pActor : new Actor;
+}
+
+void ScreenMapControllers::SortKeysBySection()
+{
+	std::stable_sort( m_KeysToMap.begin(), m_KeysToMap.end(),
+		[]( const KeyToMap &a, const KeyToMap &b )
+		{
+			return SectionOfButton(a.m_GameButton) < SectionOfButton(b.m_GameButton);
+		} );
+}
+
+void ScreenMapControllers::InitTabbed()
+{
+	SortKeysBySection();
+
+	const float fPanelX= THEME->GetMetricF( m_sName, "PanelX" );
+	const float fPanelY= THEME->GetMetricF( m_sName, "PanelY" );
+	const float fPanelW= THEME->GetMetricF( m_sName, "PanelWidth" );
+	const float fPanelH= THEME->GetMetricF( m_sName, "PanelHeight" );
+	const float fTabBarH= THEME->GetMetricF( m_sName, "TabBarHeight" );
+	const float fActionBarH= THEME->GetMetricF( m_sName, "ActionBarHeight" );
+	const float fRowH= THEME->GetMetricF( m_sName, "RowHeight" );
+	const float fSectionH= THEME->GetMetricF( m_sName, "SectionHeight" );
+	float fSlotX[NUM_SHOWN_GAME_TO_DEVICE_SLOTS];
+	for( int s=0; s<NUM_SHOWN_GAME_TO_DEVICE_SLOTS; ++s )
+		fSlotX[s]= THEME->GetMetricF( m_sName, ssprintf("Slot%iX", s+1) );
+	const float fPanelTop= fPanelY - fPanelH/2;
+	const float fPanelBottom= fPanelY + fPanelH/2;
+
+	// The panel is drawn behind everything else.
+	m_Panel.Load( THEME->GetPathG(m_sName, "panel") );
+	m_Panel->SetName( "Panel" );
+	m_Panel->SetXY( fPanelX, fPanelY );
+	{
+		Message msg( "Set" );
+		msg.SetParam( "Width", fPanelW );
+		msg.SetParam( "Height", fPanelH );
+		msg.SetParam( "TabBarHeight", fTabBarH );
+		msg.SetParam( "ActionBarHeight", fActionBarH );
+		m_Panel->HandleMessage( msg );
+	}
+	ActorUtil::LoadAllCommands( *m_Panel, m_sName );
+	this->AddChild( m_Panel );
+
+	// The list: a section title before each group of buttons, then a row per
+	// button with a keycap for every player and slot. Only the keycaps of the
+	// player whose tab is open are shown.
+	m_fListTop= fPanelTop + fTabBarH;
+	m_fListHeight= fPanelH - fTabBarH - fActionBarH;
+	m_List.SetName( "List" );
+	m_List.SetXY( fPanelX, m_fListTop );
+	m_List.DeleteChildrenWhenDone();
+	ActorUtil::LoadAllCommands( m_List, m_sName );
+
+	const RString sSectionPath= THEME->GetPathG( m_sName, "section" );
+	const RString sRowPath= THEME->GetPathG( m_sName, "row" );
+	const RString sKeycapPath= THEME->GetPathG( m_sName, "keycap" );
+	const InputScheme *pScheme= INPUTMAPPER->GetInputScheme();
+	float fY= 0;
+	int iLastSection= -1;
+	int iSectionRow= -1;
+	int iIndexInSection= 0;
+	m_KeyRow.resize( m_KeysToMap.size() );
+	for( unsigned b=0; b<m_KeysToMap.size(); ++b )
+	{
+		KeyToMap &key= m_KeysToMap[b];
+		const int iSection= SectionOfButton( key.m_GameButton );
+		if( iSection != iLastSection )
+		{
+			Actor *pSection= MakeActorOrEmpty( sSectionPath, &m_List );
+			pSection->SetName( "Section" );
+			pSection->SetXY( 0, fY + fSectionH/2 );
+			Message msg( "Set" );
+			msg.SetParam( "Text", SECTION_NAMES[iSection].GetValue() );
+			msg.SetParam( "Width", fPanelW );
+			msg.SetParam( "Height", fSectionH );
+			pSection->HandleMessage( msg );
+			m_List.AddChild( pSection );
+
+			iSectionRow= static_cast<int>( m_TabbedRows.size() );
+			m_TabbedRows.push_back( TabbedRow{pSection, fY, fSectionH} );
+			m_SectionOfRow.push_back( iSectionRow );
+			fY+= fSectionH;
+			iLastSection= iSection;
+			iIndexInSection= 0;
+		}
+
+		ActorFrame *pLine= new ActorFrame;
+		pLine->SetName( "Line" );
+		pLine->DeleteChildrenWhenDone();
+		pLine->SetXY( 0, fY + fRowH/2 );
+
+		key.m_pRow= MakeActorOrEmpty( sRowPath, pLine );
+		key.m_pRow->SetName( "Row" );
+		{
+			const GameButton mb= pScheme->GameButtonToMenuButton( key.m_GameButton );
+			RString sSecondary;
+			if( mb != GameButton_Invalid && mb != key.m_GameButton )
+				sSecondary= GameButtonToLocalizedString( pScheme, mb );
+			Message msg( "Set" );
+			msg.SetParam( "Text", GameButtonToLocalizedString(pScheme, key.m_GameButton) );
+			msg.SetParam( "Secondary", sSecondary );
+			msg.SetParam( "Index", iIndexInSection );
+			msg.SetParam( "Width", fPanelW );
+			msg.SetParam( "Height", fRowH );
+			key.m_pRow->HandleMessage( msg );
+		}
+		pLine->AddChild( key.m_pRow );
+
+		FOREACH_ENUM( GameController, c )
+		{
+			for( int s=0; s<NUM_SHOWN_GAME_TO_DEVICE_SLOTS; ++s )
+			{
+				key.m_textMappedTo[c][s]= nullptr;
+				Actor *pCap= MakeActorOrEmpty( sKeycapPath, pLine );
+				pCap->SetName( "Keycap" );
+				pCap->SetX( fSlotX[s] );
+				pLine->AddChild( pCap );
+				key.m_Slot[c][s]= pCap;
+			}
+		}
+		m_List.AddChild( pLine );
+
+		m_KeyRow[b]= static_cast<int>( m_TabbedRows.size() );
+		m_TabbedRows.push_back( TabbedRow{pLine, fY, fRowH} );
+		m_SectionOfRow.push_back( iSectionRow );
+		fY+= fRowH;
+		++iIndexInSection;
+	}
+	this->AddChild( &m_List );
+
+	// The tab bar: one tab per player, and the slot names over the columns.
+	m_TabBar.SetName( "TabBar" );
+	m_TabBar.SetXY( fPanelX, fPanelTop + fTabBarH/2 );
+	ActorUtil::LoadAllCommands( m_TabBar, m_sName );
+	const float fTabY= THEME->GetMetricF( m_sName, "TabY" );
+	FOREACH_ENUM( GameController, c )
+	{
+		m_Tabs[c].Load( THEME->GetPathG(m_sName, "tab") );
+		m_Tabs[c]->SetName( ssprintf("TabP%i", c+1) );
+		m_Tabs[c]->SetXY( THEME->GetMetricF(m_sName, ssprintf("TabP%iX", c+1)), fTabY );
+		Message msg( "Set" );
+		msg.SetParam( "Text", PlayerNumberToLocalizedString((PlayerNumber)c) );
+		msg.SetParam( "Width", THEME->GetMetricF(m_sName, "TabWidth") );
+		m_Tabs[c]->HandleMessage( msg );
+		ActorUtil::LoadAllCommands( *m_Tabs[c], m_sName );
+		m_TabBar.AddChild( m_Tabs[c] );
+	}
+	const float fColumnLabelY= THEME->GetMetricF( m_sName, "ColumnLabelY" );
+	for( int s=0; s<NUM_SHOWN_GAME_TO_DEVICE_SLOTS; ++s )
+	{
+		BitmapText &text= m_ColumnLabels[s];
+		text.LoadFromFont( THEME->GetPathF(m_sName, "title") );
+		text.SetName( "ColumnLabel" );
+		text.SetText( SLOT_NAMES[s] );
+		text.SetXY( fSlotX[s], fColumnLabelY );
+		text.RunCommands( THEME->GetMetricA(m_sName, ssprintf("ColumnLabel%iCommand", s+1)) );
+		ActorUtil::LoadAllCommands( text, m_sName );
+		m_TabBar.AddChild( &text );
+	}
+	this->AddChild( &m_TabBar );
+
+	// The action bar replaces the action rows at the end of the classic list.
+	m_ActionBar.SetName( "ActionBar" );
+	m_ActionBar.SetXY( fPanelX, fPanelBottom - fActionBarH/2 );
+	ActorUtil::LoadAllCommands( m_ActionBar, m_sName );
+	struct { const char *szName; action_fun_t action; } const actions[]= {
+		{ "Clear", &ScreenMapControllers::ClearToDefault },
+		{ "SetList", &ScreenMapControllers::SetListMode },
+		{ "Reload", &ScreenMapControllers::ReloadFromDisk },
+		{ "Save", &ScreenMapControllers::SaveToDisk },
+		{ "Exit", &ScreenMapControllers::ExitAction },
+	};
+	const RString sButtonPath= THEME->GetPathG( m_sName, "actionbutton" );
+	const float fButtonW= THEME->GetMetricF( m_sName, "ActionButtonWidth" );
+	m_Actions.resize( ARRAYLEN(actions) );
+	for( unsigned i=0; i<ARRAYLEN(actions); ++i )
+	{
+		const RString sName= actions[i].szName;
+		ActionRow &row= m_Actions[i];
+		row.m_name= sName;
+		row.m_action= actions[i].action;
+		row.m_actor.Load( sButtonPath );
+		row.m_actor->SetName( sName );
+		row.m_actor->SetX( THEME->GetMetricF(m_sName, "Action"+sName+"X") );
+		Message msg( "Set" );
+		msg.SetParam( "Text", THEME->GetString(m_sName, "Action"+sName) );
+		msg.SetParam( "Width", fButtonW );
+		row.m_actor->HandleMessage( msg );
+		ActorUtil::LoadAllCommands( *row.m_actor, m_sName );
+		m_ActionBar.AddChild( row.m_actor );
+	}
+	this->AddChild( &m_ActionBar );
+}
+
+void ScreenMapControllers::SwitchController( int iDir )
+{
+	const int iNew= (int)m_CurController + iDir;
+	if( iNew < 0 || iNew >= NUM_GameController )
+		return;
+	BeforeChangeFocus();
+	m_CurController= iNew;
+	AfterChangeFocus();
+	m_soundChange.Play(true);
+}
+
+void ScreenMapControllers::UpdateTabbedView()
+{
+	// Show the keycaps of the open tab only.
+	if( m_ShownController != (int)m_CurController )
+	{
+		for( KeyToMap &key : m_KeysToMap )
+		{
+			FOREACH_ENUM( GameController, c )
+			{
+				for( int s=0; s<NUM_SHOWN_GAME_TO_DEVICE_SLOTS; ++s )
+					key.m_Slot[c][s]->SetVisible( c == (GameController)m_CurController );
+			}
+		}
+		FOREACH_ENUM( GameController, c )
+			m_Tabs[c]->PlayCommand( c == (GameController)m_CurController ? "Select" : "Unselect" );
+		m_ShownController= m_CurController;
+	}
+
+	if( m_TabbedRows.empty() )
+		return;
+
+	// Scroll just enough to keep the cursor's row in view.
+	if( CursorOnHeader() )
+	{
+		m_fListScroll= 0;
+	}
+	else if( CursorOnKey() )
+	{
+		const int iRow= m_KeyRow[CurKeyIndex()];
+		const TabbedRow &row= m_TabbedRows[iRow];
+		float fTop= row.m_fTop;
+		// On the first button of a section, show the section's title too.
+		const int iSectionRow= m_SectionOfRow[iRow];
+		if( iSectionRow == iRow-1 )
+			fTop= m_TabbedRows[iSectionRow].m_fTop;
+		const float fBottom= row.m_fTop + row.m_fHeight;
+		if( fTop < m_fListScroll )
+			m_fListScroll= fTop;
+		if( fBottom > m_fListScroll + m_fListHeight )
+			m_fListScroll= fBottom - m_fListHeight;
+	}
+	const TabbedRow &last= m_TabbedRows.back();
+	const float fMaxScroll= std::max( 0.0f, last.m_fTop + last.m_fHeight - m_fListHeight );
+	m_fListScroll= std::clamp( m_fListScroll, 0.0f, fMaxScroll );
+	m_List.SetY( m_fListTop - m_fListScroll );
+
+	// Hide the rows that don't fit, so they don't spill over the bars.
+	for( const TabbedRow &row : m_TabbedRows )
+	{
+		const float fTop= row.m_fTop - m_fListScroll;
+		row.m_pFrame->SetVisible( fTop > -0.5f && fTop + row.m_fHeight < m_fListHeight + 0.5f );
+	}
 }
 
 

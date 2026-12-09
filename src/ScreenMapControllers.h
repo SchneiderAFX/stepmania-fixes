@@ -58,8 +58,13 @@ private:
 	{
 		GameButton m_GameButton;
 
-		// owned by m_Line
+		// owned by m_Line; only used by the classic layout
 		BitmapText	*m_textMappedTo[NUM_GameController][NUM_SHOWN_GAME_TO_DEVICE_SLOTS];
+		// What receives the slot commands (GainFocus, Waiting, MappedInput...):
+		// the text in the classic layout, the keycap in the tabbed one.
+		Actor	*m_Slot[NUM_GameController][NUM_SHOWN_GAME_TO_DEVICE_SLOTS];
+		// Row background, tabbed layout only.
+		Actor	*m_pRow;
 	};
 	std::vector<KeyToMap> m_KeysToMap;
 
@@ -123,6 +128,35 @@ private:
 
 	std::vector<ActorFrame*> m_Line;
 	ActorScroller m_LineScroller;
+
+	/* Tabbed layout: one player per tab, the buttons grouped in sections and
+	 * the actions in a bar at the bottom. Turned on by the TabbedLayout
+	 * metric; themes that turn it off get the classic two player list. */
+	void InitTabbed();
+	void SortKeysBySection();
+	void SwitchController( int iDir );
+	void UpdateTabbedView();
+	bool m_bTabbed;
+	AutoActor m_Panel;
+	ActorFrame m_TabBar;
+	AutoActor m_Tabs[NUM_GameController];
+	BitmapText m_ColumnLabels[NUM_SHOWN_GAME_TO_DEVICE_SLOTS];
+	ActorFrame m_List;
+	ActorFrame m_ActionBar;
+	struct TabbedRow
+	{
+		Actor *m_pFrame;
+		float m_fTop;
+		float m_fHeight;
+	};
+	std::vector<TabbedRow> m_TabbedRows;
+	std::vector<int> m_KeyRow; // m_KeysToMap index -> m_TabbedRows index
+	std::vector<int> m_SectionOfRow; // m_TabbedRows index -> section row above it
+	float m_fListTop;
+	float m_fListHeight;
+	float m_fListScroll;
+	unsigned int m_CurAction;
+	int m_ShownController;
 
 	RageSound m_soundChange;
 	RageSound m_soundDelete;
