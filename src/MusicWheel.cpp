@@ -1578,6 +1578,18 @@ void MusicWheel::SetOpenSection( RString group )
 		m_CurWheelItemData.push_back(&d);
 	}
 
+	/* The group may not be in the list any more: when all its songs are
+	 * filtered out (e.g. long songs on an extra stage, where only one stage
+	 * is left), its header is removed too. With HideInactiveSections that
+	 * left the wheel with no items at all, and RebuildWheelItems asserts on
+	 * an empty wheel. Show the closed list instead. */
+	if( m_CurWheelItemData.empty() && !group.empty() )
+	{
+		LOG->Warn( "MusicWheel: section \"%s\" has nothing to show; closing it.", group.c_str() );
+		SetOpenSection( "" );
+		return;
+	}
+
 	//restore the past group song index
 	if( REMIND_WHEEL_POSITIONS && HIDE_INACTIVE_SECTIONS )
 	{
