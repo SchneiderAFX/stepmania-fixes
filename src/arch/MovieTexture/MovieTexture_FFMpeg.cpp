@@ -165,6 +165,9 @@ void MovieDecoder_FFMpeg::Init()
 	last_timestamp_ = 0;
 	last_frame_delay_ = 0;
 	first_frame_ = true;
+	loop_offset_ = 0;
+	frames_this_pass_ = 0;
+	start_offset_ = 0;
 
 	// Init() runs before the decoding thread starts and after it has stopped.
 	std::lock_guard<std::mutex> lock(queue_mutex_);
@@ -212,6 +215,15 @@ int MovieDecoder_FFMpeg::DecodeNextFrame()
 		return status;
 	}
 	if (end_of_file_) {
+		// Frames still inside the decoder (B-frames) come out only when it is
+		// told there is no more input. Without this they are thrown away by
+		// the seek below and the last frames of every pass are lost.
+		DrainDecoder();
+		// Looping: go back to the start and keep decoding, instead of waiting
+		// for the last frame to be shown before the movie is rewound.
+		if (looping_ && TryLoopBack()) {
+			return 0;
+		}
 		// Don't queue an EoF frame.
 		std::lock_guard<std::mutex> lock(queue_mutex_);
 		if (decode_generation_ == generation_) {
@@ -231,6 +243,7 @@ int MovieDecoder_FFMpeg::DecodeNextFrame()
 
 	// The compressed data is not needed any more; only the picture is kept until it is shown.
 	avcodec::av_packet_unref(holder->packet);
+	++frames_this_pass_;
 
 	std::lock_guard<std::mutex> lock(queue_mutex_);
 	// A rewind while this frame was being decoded makes it stale.
@@ -274,6 +287,11 @@ int MovieDecoder_FFMpeg::DecodeMovie()
 			decode_generation_ = generation_;
 		}
 
+		if (rewind) {
+			// Timestamps start from 0 again.
+			loop_offset_ = 0;
+			frames_this_pass_ = 0;
+		}
 		if (rewind && !SeekToStart())
 		{
 			// Keep showing the last frame instead of looping.
@@ -295,6 +313,82 @@ int MovieDecoder_FFMpeg::DecodeMovie()
 			return status;
 		}
 	}
+}
+
+float MovieDecoder_FFMpeg::GetFrameDuration() const
+{
+	avcodec::AVRational rate = av_stream_->avg_frame_rate;
+	if (rate.num <= 0 || rate.den <= 0) {
+		rate = av_stream_->r_frame_rate;
+	}
+	if (rate.num <= 0 || rate.den <= 0) {
+		return 1.0f / 30.0f;
+	}
+	return static_cast<float>(rate.den) / static_cast<float>(rate.num);
+}
+
+void MovieDecoder_FFMpeg::DrainDecoder()
+{
+	// Tell the decoder that there is no more input; it then hands out the
+	// frames it was still holding back.
+	if (avcodec::avcodec_send_packet(av_stream_codec_, nullptr) < 0) {
+		return;
+	}
+	while (!cancel_) {
+		auto holder = std::make_unique<FrameHolder>();
+		if (avcodec::avcodec_receive_frame(av_stream_codec_, holder->frame) != 0) {
+			break;
+		}
+		// These frames have no packet of their own, so they follow the last
+		// frame at the normal frame rate.
+		holder->frame_timestamp = last_timestamp_ + GetFrameDuration();
+		holder->frame_delay = GetFrameDuration();
+		holder->decoded = true;
+		last_timestamp_ = holder->frame_timestamp;
+		last_frame_delay_ = holder->frame_delay;
+		++frames_this_pass_;
+
+		std::lock_guard<std::mutex> lock(queue_mutex_);
+		if (decode_generation_ == generation_) {
+			frame_queue_.push_back(std::move(holder));
+		}
+	}
+}
+
+bool MovieDecoder_FFMpeg::TryLoopBack()
+{
+	// A movie without a single frame would make this spin forever.
+	if (frames_this_pass_ == 0) {
+		return false;
+	}
+	// The next pass starts when the last frame of this one has been on screen for its duration.
+	const float next_offset = last_timestamp_ + GetFrameDuration();
+	if (!SeekToStart()) {
+		return false;
+	}
+	loop_offset_ = next_offset;
+	last_timestamp_ = next_offset;
+	last_frame_delay_ = 0;
+	frames_this_pass_ = 0;
+	return true;
+}
+
+bool MovieDecoder_FFMpeg::DropLateFrame(float fClock)
+{
+	std::lock_guard<std::mutex> lock(queue_mutex_);
+	if (frames_shown_ == 0 || frame_queue_.size() < 2) {
+		return false;
+	}
+	if (frame_queue_[0]->skip || frame_queue_[1]->skip) {
+		return false;
+	}
+	if (frame_queue_[1]->frame_timestamp > fClock) {
+		return false;
+	}
+	frame_queue_.pop_front();
+	++frames_shown_;
+	queue_cv_.notify_all();
+	return true;
 }
 
 bool MovieDecoder_FFMpeg::SeekToStart()
@@ -392,7 +486,12 @@ int MovieDecoder_FFMpeg::DecodePacketInBuffer(FrameHolder& holder) {
 
 		if (holder.frame->pkt_dts != AV_NOPTS_VALUE)
 		{
-			holder.frame_timestamp = (float)(holder.frame->pkt_dts * av_q2d(av_stream_->time_base));
+			// Some files (MPEG, for one) don't start at 0: the clock does, so take that off.
+			holder.frame_timestamp = (float)(holder.frame->pkt_dts * av_q2d(av_stream_->time_base)) - start_offset_;
+			if (holder.frame_timestamp < 0) {
+				holder.frame_timestamp = 0;
+			}
+			holder.frame_timestamp += loop_offset_;
 		}
 		else
 		{
@@ -402,7 +501,7 @@ int MovieDecoder_FFMpeg::DecodePacketInBuffer(FrameHolder& holder) {
 				holder.frame_timestamp = last_timestamp_ + last_frame_delay_;
 			}
 			else {
-				holder.frame_timestamp = 0;
+				holder.frame_timestamp = loop_offset_;
 			}
 		}
 
@@ -646,6 +745,13 @@ RString MovieDecoder_FFMpeg::Open(RString sFile)
 
 	LOG->Trace("Bitrate: %i", static_cast<int>(av_stream_codec_->bit_rate));
 	LOG->Trace("Codec pixel format: %s", avcodec::av_get_pix_fmt_name(av_stream_codec_->pix_fmt));
+	start_offset_ = 0;
+	if (av_stream_->start_time != AV_NOPTS_VALUE) {
+		start_offset_ = (float)(av_stream_->start_time * av_q2d(av_stream_->time_base));
+		if (start_offset_ < 0) {
+			start_offset_ = 0;
+		}
+	}
 	total_frames_ = av_stream_->nb_frames;
 	if (total_frames_ <= 0) {
 		// Sometimes we might not get a correct frame count.

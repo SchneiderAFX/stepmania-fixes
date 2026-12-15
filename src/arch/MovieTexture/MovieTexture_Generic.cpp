@@ -34,6 +34,8 @@ MovieTexture_Generic::MovieTexture_Generic( RageTextureID ID, MovieDecoder *pDec
 	m_pRenderTarget = nullptr;
 	m_pTextureIntermediate = nullptr;
 	m_bLoop = true;
+	if( m_pDecoder )
+		m_pDecoder->SetLooping( m_bLoop );
 	m_pSurface = nullptr;
 	m_pTextureLock = nullptr;
 	m_fRate = 1;
@@ -358,6 +360,12 @@ void MovieTexture_Generic::UpdateMovie(float fSeconds)
 		m_iRewindState = 0;
 	}
 	m_fClock += fSeconds * m_fRate;
+
+	// When the clock is well ahead of the video (a high playback rate, or after
+	// a hitch), skip the frames that are already out of date instead of showing
+	// every one of them, which can only be done one per update.
+	for (int i = 0; i < 16 && m_pDecoder->DropLateFrame(m_fClock); ++i) {
+	}
 
 	// If the frame isn't ready, don't update. This does mean the video
 	// will "speed up" to catch up when decoding does outpace display.

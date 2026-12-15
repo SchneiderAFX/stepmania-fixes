@@ -3859,13 +3859,18 @@ void ScreenEdit::HandleScreenMessage( const ScreenMessage SM )
 	}
 	else if ( SM == SM_BackFromTimeSignatureChange && !ScreenTextEntry::s_bCancelledLast )
 	{
-		int iNum, iDen;
+		float fNum;
+		int iDen;
 
-		// Accepts "4/4", "4 / 4", "7/8", etc. Both values must be positive.
-		if (sscanf(ScreenTextEntry::s_sLastAnswer.c_str(), " %d / %d ", &iNum, &iDen) == 2
-			&& iNum > 0 && iDen > 0)
+		// Accepts "4/4", "4 / 4", "7/8", and also a fractional numerator such
+		// as "6.5/4" or "0.5/4" (a comma works as the decimal point too).
+		// Both values must be positive.
+		RString sAnswer = ScreenTextEntry::s_sLastAnswer;
+		std::replace( sAnswer.begin(), sAnswer.end(), ',', '.' );
+		if (sscanf(sAnswer.c_str(), " %f / %d ", &fNum, &iDen) == 2
+			&& fNum > 0 && iDen > 0)
 		{
-			GetAppropriateTimingForUpdate().AddSegment( TimeSignatureSegment(GetRow(), iNum, iDen) );
+			GetAppropriateTimingForUpdate().AddSegment( TimeSignatureSegment(GetRow(), fNum, iDen) );
 			SetDirty( true );
 		}
 	}
@@ -4901,7 +4906,7 @@ void ScreenEdit::DisplayTimingMenu()
 	g_TimingDataInformation.rows[delay].SetOneUnthemedChoice( std::to_string(pTime.GetDelayAtRow( row ) ) );
 	{
 		const TimeSignatureSegment *pSig = pTime.GetTimeSignatureSegmentAtRow( row );
-		g_TimingDataInformation.rows[time_signature].SetOneUnthemedChoice( ssprintf("%d / %d", pSig->GetNum(), pSig->GetDen() ) );
+		g_TimingDataInformation.rows[time_signature].SetOneUnthemedChoice( ssprintf("%g / %d", pSig->GetNumF(), pSig->GetDen() ) );
 	}
 
 	g_TimingDataInformation.rows[label].SetOneUnthemedChoice( pTime.GetLabelAtRow( row ).c_str() );
@@ -5977,8 +5982,8 @@ void ScreenEdit::HandleTimingDataInformationChoice( TimingDataInformationChoice 
 		ScreenTextEntry::TextEntry(
 			SM_BackFromTimeSignatureChange,
 			ENTER_TIME_SIGNATURE_VALUE,
-			ssprintf( "%d/%d", pSig->GetNum(), pSig->GetDen() ),
-			7
+			ssprintf( "%g/%d", pSig->GetNumF(), pSig->GetDen() ),
+			10
 			);
 		break;
 	}

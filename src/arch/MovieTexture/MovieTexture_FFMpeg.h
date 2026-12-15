@@ -83,6 +83,8 @@ public:
 	RString Open(RString sFile);
 	void Close();
 	void Rewind();
+	void SetLooping(bool looping) { looping_ = looping; }
+	bool DropLateFrame(float fClock);
 
 	// This draws a frame from the buffer onto the provided RageSurface.
 	// Returns true if returning the last frame in the movie.
@@ -174,6 +176,18 @@ private:
 	bool drop_first_frame_ = false;
 	// Same, as picked up by the decoding thread (decoding thread only).
 	bool drop_next_frame_ = false;
+
+	// When looping, the decoding thread seeks back to the start at the end of the
+	// movie and keeps going, so the next loop is already queued behind the last
+	// frame. The timestamps keep increasing across loops (loop_offset_ is the
+	// time at which the current pass started), so the clock never has to be reset.
+	std::atomic<bool> looping_{true};
+	float loop_offset_ = 0;		// decoding thread only
+	int frames_this_pass_ = 0;	// decoding thread only
+	float start_offset_ = 0;	// timestamp of the first frame in the file, taken off every timestamp
+	float GetFrameDuration() const;
+	bool TryLoopBack();
+	void DrainDecoder();
 
 	int current_packet_offset_;
 

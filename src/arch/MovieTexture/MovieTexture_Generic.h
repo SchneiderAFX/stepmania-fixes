@@ -29,6 +29,14 @@ public:
 	virtual void Close() = 0;
 	virtual void Rewind() = 0;
 
+	// If looping, a decoder can keep decoding from the start of the movie after the
+	// last frame, so the next loop is ready when the last frame has been shown.
+	virtual void SetLooping( bool bLooping ) { }
+
+	// Throw away the next frame, without showing it, if the frame after it is already
+	// due at fClock. Returns true if it did. Used to keep up at high playback rates.
+	virtual bool DropLateFrame( float fClock ) { return false; }
+
 	// Decode the next frame.
 	// Return 1 on success, 0 on EOF, -1 on fatal error, -2 on cancel.
 	virtual int DecodeNextFrame() = 0;
@@ -98,7 +106,7 @@ public:
 	// be displayed 5.9 seconds into the movie).
 	virtual void UpdateMovie( float fSeconds );
 	virtual void SetPlaybackRate( float fRate ) { m_fRate = fRate; }
-	void SetLooping( bool bLooping=true ) { m_bLoop = bLooping; }
+	void SetLooping( bool bLooping=true ) { m_bLoop = bLooping; if( m_pDecoder ) m_pDecoder->SetLooping( bLooping ); }
 	std::uintptr_t GetTexHandle() const;
 
 	static EffectMode GetEffectMode( MovieDecoderPixelFormatYCbCr fmt );
