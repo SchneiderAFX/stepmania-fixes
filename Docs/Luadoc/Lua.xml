@@ -1185,10 +1185,12 @@
 		</Class>
 		<Class base='ActorFrame' name='Player'>
 			<Function name='ChangeLife'/>
+			<Function name='GetNoteData'/>
 			<Function name='GetPlayerTimingData'/>
 			<Function name='SetActorWithComboPosition'/>
 			<Function name='SetActorWithJudgmentPosition'/>
 			<Function name='SetLife'/>
+			<Function name='SetNoteDataFromLua'/>
 			<Function name='get_oitg_zoom_mode'/>
 			<Function name='set_oitg_zoom_mode'/>
 		</Class>

@@ -15,7 +15,8 @@ class XNode;
 struct TapNoteResult
 {
 	/** @brief Set up the TapNoteResult with default values. */
-	TapNoteResult() : tns(TNS_None), fTapNoteOffset(0.f), bHidden(false), bHeld(false) { }
+	TapNoteResult() : tns(TNS_None), earlyTns(TNS_None), fTapNoteOffset(0.f),
+		fEarlyTapNoteOffset(0.f), bHidden(false), bHeld(false) { }
 	/** @brief The TapNoteScore that was achieved by the player. */
 	TapNoteScore	tns;
 	/** @brief The TapNoteScore of any early hits of this tap note. */

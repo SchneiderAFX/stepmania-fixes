@@ -283,6 +283,7 @@ Player::Player( NoteData &nd, bool bVisibleParts ) : m_NoteData(nd)
 {
 	m_drawing_notefield_board= false;
 	m_bLoaded = false;
+	m_bLuaNoteDataPending = false;
 	m_inside_lua_set_life= false;
 	m_oitg_zoom_mode= false;
 
@@ -685,6 +686,7 @@ static void GenerateCacheDataStructure(PlayerState *pPlayerState, const NoteData
 void Player::Load()
 {
 	m_bLoaded = true;
+	m_bLuaNoteDataPending = false; // it was for the previous notes
 
 	// Figured this is probably a little expensive so let's cache it
 	m_bTickHolds = GAMESTATE->GetCurrentGame()->m_bTickHolds;
@@ -883,6 +885,9 @@ void Player::Update( float fDeltaTime )
 
 	if( GAMESTATE->m_pCurSong== nullptr || IsOniDead() )
 		return;
+
+	if( m_bLuaNoteDataPending )
+		ApplyLuaNoteData();
 
 	ActorFrame::Update( fDeltaTime );
 
@@ -3782,6 +3787,264 @@ RString Player::ApplyRandomAttack()
 // lua start
 #include "LuaBinding.h"
 
+// The first row that SetNoteDataFromLua can change. The notes before it may
+// have been judged already.
+int Player::GetFirstReplaceableRow() const
+{
+	const float fSeconds = m_pPlayerState->m_Position.m_fMusicSeconds + GetMaxStepDistanceSeconds();
+	return std::max( 0, BeatToNoteRow(m_Timing->GetBeatFromElapsedTime(fSeconds)) + 1 );
+}
+
+// Replace the notes of dest from iFirstRow on with the ones of src. A hold of
+// dest that is already going on at iFirstRow is kept whole.
+static void ReplaceNotesFromRow( NoteData &dest, const NoteData &src, int iFirstRow )
+{
+	for( int t = 0; t < dest.GetNumTracks(); ++t )
+	{
+		NoteData::iterator it = dest.lower_bound( t, iFirstRow );
+		int iHeldUntil = -1;
+		if( it != dest.begin(t) )
+		{
+			NoteData::iterator prev = it;
+			--prev;
+			if( prev->second.type == TapNoteType_HoldHead )
+				iHeldUntil = prev->first + prev->second.iDuration;
+		}
+		while( it != dest.end(t) )
+			dest.RemoveTapNote( t, it++ );
+
+		for( NoteData::const_iterator from = src.lower_bound(t, iFirstRow); from != src.end(t); ++from )
+		{
+			if( from->first > iHeldUntil )
+				dest.SetTapNote( t, from->first, from->second );
+		}
+	}
+}
+
+void Player::ApplyLuaNoteData()
+{
+	m_bLuaNoteDataPending = false;
+	const int iFirstRow = GetFirstReplaceableRow();
+
+	/* Changing the notes invalidates the judging iterators. Remember where each
+	 * one was and put it back there. NoteData::RevalidateATIs alone would put
+	 * them on the last note they passed on each track. */
+	NoteData::all_tracks_iterator *pIters[] = { m_pIterNeedsTapJudging, m_pIterNeedsHoldJudging,
+		m_pIterUncrossedRows, m_pIterUnjudgedRows, m_pIterUnjudgedMineRows };
+	int iRows[ARRAYLEN(pIters)];
+	int iTracks[ARRAYLEN(pIters)];
+	for( unsigned i = 0; i < ARRAYLEN(pIters); ++i )
+	{
+		const bool bAtOldNote = !pIters[i]->IsAtEnd() && pIters[i]->Row() < iFirstRow;
+		iRows[i] = bAtOldNote ? pIters[i]->Row() : iFirstRow;
+		iTracks[i] = bAtOldNote ? pIters[i]->Track() : 0;
+	}
+
+	ReplaceNotesFromRow( m_NoteData, m_LuaNoteData, iFirstRow );
+	m_LuaNoteData = NoteData();
+	m_NoteData.RevalidateATIs( std::vector<int>(), false );
+
+	for( unsigned i = 0; i < ARRAYLEN(pIters); ++i )
+	{
+		NoteData::all_tracks_iterator iter = m_NoteData.GetTapNoteRangeAllTracks( iRows[i], MAX_NOTE_ROW );
+		while( !iter.IsAtEnd() && iter.Row() == iRows[i] && iter.Track() < iTracks[i] )
+			++iter;
+		*pIters[i] = iter;
+	}
+
+	GenerateCacheDataStructure( m_pPlayerState, m_NoteData );
+}
+
+void Player::PushNoteData( lua_State *L, int iStartRow, int iEndRow ) const
+{
+	const NoteData &nd = m_bLuaNoteDataPending ? m_LuaNoteData : m_NoteData;
+	lua_newtable( L );
+	int iIndex = 0;
+	for( NoteData::all_tracks_const_iterator it = nd.GetTapNoteRangeAllTracks(iStartRow, iEndRow); !it.IsAtEnd(); ++it )
+	{
+		const TapNote &tn = *it;
+		if( tn.type == TapNoteType_Empty )
+			continue;
+		const bool bHold = tn.type == TapNoteType_HoldHead;
+		const float fLength = bHold ? NoteRowToBeat( tn.iDuration ) : 0.0f;
+
+		lua_createtable( L, 5, 1 );
+		lua_pushnumber( L, NoteRowToBeat(it.Row()) );
+		lua_rawseti( L, -2, 1 );
+		lua_pushinteger( L, it.Track() + 1 );
+		lua_rawseti( L, -2, 2 );
+		if( bHold )
+			LuaHelpers::Push( L, tn.subType );
+		else
+			LuaHelpers::Push( L, tn.type );
+		lua_rawseti( L, -2, 3 );
+		// Not used here; it keeps the length in the fifth place.
+		lua_pushinteger( L, 0 );
+		lua_rawseti( L, -2, 4 );
+		lua_pushnumber( L, fLength );
+		lua_rawseti( L, -2, 5 );
+		lua_pushnumber( L, fLength );
+		lua_setfield( L, -2, "length" );
+
+		// The rest is only there when the note has it.
+		if( tn.iKeysoundIndex >= 0 )
+		{
+			lua_pushinteger( L, tn.iKeysoundIndex );
+			lua_setfield( L, -2, "keysound" );
+		}
+		if( tn.pn != PLAYER_INVALID )
+		{
+			lua_pushinteger( L, tn.pn + 1 );
+			lua_setfield( L, -2, "player" );
+		}
+		if( tn.source == TapNoteSource_Addition )
+		{
+			lua_pushboolean( L, true );
+			lua_setfield( L, -2, "addition" );
+		}
+		if( tn.type == TapNoteType_Attack )
+		{
+			lua_pushstring( L, tn.sAttackModifiers.c_str() );
+			lua_setfield( L, -2, "mods" );
+			lua_pushnumber( L, tn.fAttackDurationSeconds );
+			lua_setfield( L, -2, "seconds" );
+		}
+		lua_rawseti( L, -2, ++iIndex );
+	}
+}
+
+// Set the type of a note from the name of a TapNoteType or a TapNoteSubType.
+static bool SetTapNoteTypeFromName( const RString &sName, TapNote &tn )
+{
+	FOREACH_ENUM( TapNoteSubType, st )
+	{
+		if( sName.EqualsNoCase("TapNoteSubType_" + TapNoteSubTypeToString(st)) )
+		{
+			tn.type = TapNoteType_HoldHead;
+			tn.subType = st;
+			return true;
+		}
+	}
+	FOREACH_ENUM( TapNoteType, tt )
+	{
+		if( sName.EqualsNoCase("TapNoteType_" + TapNoteTypeToString(tt)) )
+		{
+			tn.type = tt;
+			if( tt == TapNoteType_HoldHead )
+				tn.subType = TapNoteSubType_Hold;
+			return true;
+		}
+	}
+	return false;
+}
+
+bool Player::SetNoteDataFromLua( lua_State *L, int iTable )
+{
+	if( !m_bLoaded )
+	{
+		lua_pushliteral( L, "SetNoteDataFromLua: the player has no notes loaded yet." );
+		return false;
+	}
+
+	const int iNumTracks = m_NoteData.GetNumTracks();
+	NoteData nd;
+	nd.SetNumTracks( iNumTracks );
+
+	const int iTop = lua_gettop( L );
+	const int iNumNotes = lua_objlen( L, iTable );
+	for( int i = 1; i <= iNumNotes; ++i )
+	{
+		lua_settop( L, iTop );
+		lua_rawgeti( L, iTable, i );
+		const int iNote = iTop + 1;
+		if( !lua_istable(L, iNote) )
+		{
+			lua_pushfstring( L, "SetNoteDataFromLua: note %d is not a table.", i );
+			return false;
+		}
+		for( int j = 1; j <= 5; ++j )
+			lua_rawgeti( L, iNote, j );
+
+		// Written so that NaN fails too.
+		const double fBeat = lua_tonumber( L, iNote+1 );
+		if( !lua_isnumber(L, iNote+1) || !(fBeat >= 0 && fBeat < MAX_NOTE_ROW / ROWS_PER_BEAT) )
+		{
+			lua_pushfstring( L, "SetNoteDataFromLua: note %d has an invalid beat.", i );
+			return false;
+		}
+		const int iTrack = lua_tointeger( L, iNote+2 ) - 1;
+		if( !lua_isnumber(L, iNote+2) || iTrack < 0 || iTrack >= iNumTracks )
+		{
+			lua_pushfstring( L, "SetNoteDataFromLua: note %d has an invalid column; it must be from 1 to %d.", i, iNumTracks );
+			return false;
+		}
+		TapNote tn;
+		if( lua_type(L, iNote+3) != LUA_TSTRING || !SetTapNoteTypeFromName(lua_tostring(L, iNote+3), tn) )
+		{
+			lua_pushfstring( L, "SetNoteDataFromLua: note %d has an invalid type.", i );
+			return false;
+		}
+		/* A hold has its length in its head, so a tail on its own says nothing
+		 * new. Auto keysounds are not played by the Player. */
+		if( tn.type == TapNoteType_Empty || tn.type == TapNoteType_HoldTail || tn.type == TapNoteType_AutoKeysound )
+			continue;
+
+		lua_getfield( L, iNote, "length" );	// iNote+6
+		lua_getfield( L, iNote, "keysound" );
+		lua_getfield( L, iNote, "player" );
+		lua_getfield( L, iNote, "addition" );
+		lua_getfield( L, iNote, "mods" );
+		lua_getfield( L, iNote, "seconds" );
+		if( lua_isnumber(L, iNote+7) )
+		{
+			const int iKeysound = lua_tointeger( L, iNote+7 );
+			if( iKeysound >= 0 && iKeysound < int(m_vKeysounds.size()) )
+				tn.iKeysoundIndex = iKeysound;
+		}
+		if( lua_isnumber(L, iNote+8) )
+		{
+			const int pn = lua_tointeger( L, iNote+8 ) - 1;
+			if( pn >= 0 && pn < NUM_PLAYERS )
+				tn.pn = PlayerNumber( pn );
+		}
+		if( lua_toboolean(L, iNote+9) )
+			tn.source = TapNoteSource_Addition;
+		if( tn.type == TapNoteType_Attack )
+		{
+			if( lua_isstring(L, iNote+10) )
+				tn.sAttackModifiers = lua_tostring( L, iNote+10 );
+			tn.fAttackDurationSeconds = lua_tonumber( L, iNote+11 );
+		}
+
+		const int iRow = BeatToNoteRow( float(fBeat) );
+		if( tn.type == TapNoteType_HoldHead )
+		{
+			const double fLength = lua_tonumber( L, lua_isnumber(L, iNote+6) ? iNote+6 : iNote+5 );
+			if( !(fLength > 0 && fBeat + fLength < MAX_NOTE_ROW / ROWS_PER_BEAT) )
+			{
+				lua_pushfstring( L, "SetNoteDataFromLua: note %d is a hold with an invalid length.", i );
+				return false;
+			}
+			const int iEndRow = std::max( iRow + 1, BeatToNoteRow(float(fBeat + fLength)) );
+			nd.AddHoldNote( iTrack, iRow, iEndRow, tn );
+		}
+		else if( !nd.IsHoldNoteAtRow(iTrack, iRow) && nd.GetTapNote(iTrack, iRow).type != TapNoteType_HoldHead )
+		{
+			nd.SetTapNote( iTrack, iRow, tn );
+		}
+	}
+	lua_settop( L, iTop );
+
+	/* This can be called from a command that runs while the notes are being
+	 * judged, so they are replaced on the next Update. Until then GetNoteData
+	 * returns the new notes, so that several scripts can change them in turn. */
+	if( !m_bLuaNoteDataPending )
+		m_LuaNoteData = m_NoteData;
+	ReplaceNotesFromRow( m_LuaNoteData, nd, GetFirstReplaceableRow() );
+	m_bLuaNoteDataPending = true;
+	return true;
+}
+
 /** @brief Allow Lua to have access to the Player. */
 class LunaPlayer: public Luna<Player>
 {
@@ -3825,6 +4088,24 @@ public:
 		p->GetPlayerTimingData().PushSelf(L);
 		return 1;
 	}
+	static int GetNoteData( T* p, lua_State *L )
+	{
+		// The range is in beats: [start, end). Everything by default.
+		const double fMaxBeat = MAX_NOTE_ROW / ROWS_PER_BEAT;
+		const double fStart = std::max( 0.0, std::min<double>(luaL_optnumber(L, 1, 0), fMaxBeat) );
+		const double fEnd = std::max( 0.0, std::min<double>(luaL_optnumber(L, 2, fMaxBeat), fMaxBeat) );
+		const int iStartRow = BeatToNoteRow( float(fStart) );
+		const int iEndRow = fEnd >= fMaxBeat ? MAX_NOTE_ROW : BeatToNoteRow( float(fEnd) );
+		p->PushNoteData( L, iStartRow, std::max(iStartRow, iEndRow) );
+		return 1;
+	}
+	static int SetNoteDataFromLua( T* p, lua_State *L )
+	{
+		luaL_checktype( L, 1, LUA_TTABLE );
+		if( !p->SetNoteDataFromLua(L, 1) )
+			return lua_error( L );
+		COMMON_RETURN_SELF;
+	}
 	GET_SET_BOOL_METHOD(oitg_zoom_mode, m_oitg_zoom_mode);
 
 	LunaPlayer()
@@ -3834,6 +4115,8 @@ public:
 		ADD_METHOD( SetActorWithJudgmentPosition );
 		ADD_METHOD( SetActorWithComboPosition );
 		ADD_METHOD( GetPlayerTimingData );
+		ADD_METHOD( GetNoteData );
+		ADD_METHOD( SetNoteDataFromLua );
 		ADD_GET_SET_METHODS(oitg_zoom_mode);
 	}
 };

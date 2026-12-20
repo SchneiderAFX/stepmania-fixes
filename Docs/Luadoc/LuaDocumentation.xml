@@ -3985,6 +3985,18 @@ NETWORK:WebSocket{
 	<Function name='SetLife' return='' arguments='float value'>
 		Sets the life to value.  This will broadcast a LifeChangedMessageCommand, to allow custom life bars to update to the new value.  Do not call SetLife from within LifeChangedMessageCommand.
 	</Function>
+	<Function name='GetNoteData' return='table' arguments='float start_beat, float end_beat'>
+		Returns the notes of this player from <code>start_beat</code> up to, but not including, <code>end_beat</code>. Both are optional. These are the notes being played, after the turn and transform modifiers.<br />
+		Each note is a table: <code>{beat, column, type, 0, length, length= length}</code>. Columns start at 1. The type is a TapNoteType string, or a TapNoteSubType string for the head of a hold or roll (<code>"TapNoteSubType_Hold"</code>). The length is in beats, and is 0 for anything that is not a hold or roll. The fourth value is not used.<br />
+		Notes that have them also have these fields: <code>keysound</code>, <code>player</code> (1 or 2, in routine charts), <code>addition</code> (true if a modifier added the note), <code>mods</code> and <code>seconds</code> (attacks).<br />
+		The names and the format are the ones of Project OutFox. Other StepMania versions do not have this function, so check for it: <code>if player.GetNoteData then</code>.
+	</Function>
+	<Function name='SetNoteDataFromLua' return='void' arguments='table notes'>
+		Replaces all the notes of this player with <code>notes</code>, a table like the one <Link class='Player' function='GetNoteData' /> returns. The order does not matter. The change takes effect on the next update; GetNoteData returns the new notes right away.<br />
+		Notes that are close enough to have been judged already are not changed, and neither is a hold that has started. If a note is not valid this is an error and no note is changed.<br />
+		The radar values and the possible score are not recalculated. Keep the same number of notes of each type, or the best score may not be reachable. Not recommended while the song is playing, because the notes on the screen change.<br />
+		Other StepMania versions do not have this function, so check for it: <code>if player.SetNoteDataFromLua then</code>.
+	</Function>
 	<Function name='GetPlayerTimingData' return='TimingData' arguments=''>
 		Returns the current TimingData for this player.
 	</Function>

@@ -138,6 +138,15 @@ public:
 
 	// Lua
 	virtual void PushSelf( lua_State *L );
+	/** @brief Push the notes in [iStartRow,iEndRow) as a Lua table. */
+	void PushNoteData( lua_State *L, int iStartRow, int iEndRow ) const;
+	/**
+	 * @brief Replace the notes with the ones in a Lua table, in the format of PushNoteData.
+	 *
+	 * Notes that are close enough to have been judged already are kept. The
+	 * change takes effect on the next Update.
+	 * @return false, with an error message pushed, if the table is not valid. */
+	bool SetNoteDataFromLua( lua_State *L, int iTable );
 
 	PlayerState * GetPlayerState() { return this->m_pPlayerState; }
 	void ChangeLife(float delta);
@@ -183,6 +192,9 @@ protected:
 	int GetClosestNonEmptyRow( int iNoteRow, int iMaxRowsAhead, int iMaxRowsBehind, bool bAllowGraded ) const;
 
 	RString ApplyRandomAttack();
+
+	int GetFirstReplaceableRow() const;
+	void ApplyLuaNoteData();
 
 	inline void HideNote( int col, int row )
 	{
@@ -245,6 +257,10 @@ protected:
 	std::vector<bool>	m_vbFretIsDown;
 
 	std::vector<RageSound>	m_vKeysounds;
+
+	/** @brief Notes set from Lua, waiting for the next Update. */
+	NoteData		m_LuaNoteData;
+	bool			m_bLuaNoteDataPending;
 
 	ThemeMetric<float>	GRAY_ARROWS_Y_STANDARD;
 	ThemeMetric<float>	GRAY_ARROWS_Y_REVERSE;
