@@ -1,5 +1,6 @@
 #include "global.h"
 #include "GraphicsWindow.h"
+#include "PrefsManager.h"
 #include "ProductInfo.h"
 #include "RageLog.h"
 #include "RageUtil.h"
@@ -112,7 +113,7 @@ static LRESULT CALLBACK GraphicsWindow_WndProc( HWND hWnd, UINT msg, WPARAM wPar
 		case WM_SETCURSOR:
 			if( !g_CurrentParams.windowed )
 			{
-				//Don't hide the cursor when full screened since we have ShowMouseCursor as an option.
+				// The cursor is shown or hidden in Update(), based on ShowMouseCursor.
 				//SetCursor(nullptr);
 				return 1;
 			}
@@ -489,6 +490,17 @@ const VideoModeParams &GraphicsWindow::GetParams()
 
 void GraphicsWindow::Update()
 {
+	/* Apply ShowMouseCursor here, since both the OpenGL and D3D renderers call
+	 * this. ShowCursor() uses an internal counter, so only call it when the
+	 * preference actually changes. */
+	static bool s_bCursorShown = true;
+	const bool bShowCursor = PREFSMAN->m_bShowMouseCursor;
+	if( bShowCursor != s_bCursorShown )
+	{
+		::ShowCursor( bShowCursor );
+		s_bCursorShown = bShowCursor;
+	}
+
 	MSG msg;
 	while( PeekMessage( &msg, nullptr, 0, 0, PM_NOREMOVE ) )
 	{

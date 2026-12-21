@@ -309,7 +309,6 @@ void LowLevelWindow_Win32::SwapBuffers()
 
 void LowLevelWindow_Win32::Update()
 {
-	::ShowCursor(PREFSMAN->m_bShowMouseCursor);
 	GraphicsWindow::Update();
 }
 
