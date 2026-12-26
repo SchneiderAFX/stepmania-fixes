@@ -376,6 +376,12 @@ void MakeLower( wchar_t *p, std::size_t iLen );
 // TODO: Have the three functions below be moved to better locations.
 float StringToFloat( const RString &sString );
 bool StringToFloat( const RString &sString, float &fOut );
+/**
+ * @brief Write a float with only the decimals it needs: 128 instead of
+ * 128.000000, 128.5 instead of 128.500000, 173.33 instead of 173.330002.
+ * @param fValue the number to write.
+ * @param iMaxDecimals the most decimals that can be written. */
+RString FloatToCleanString( float fValue, int iMaxDecimals = 6 );
 // Better than IntToString because you can check for success.
 template<class T>
 inline bool operator>>(const RString& lhs, T& rhs)

@@ -1,6 +1,7 @@
 #include "global.h"
 #include "TimingSegments.h"
 #include "EnumHelper.h"
+#include "RageUtil.h"
 
 #include <vector>
 
@@ -21,6 +22,13 @@ static const char *TimingSegmentTypeNames[] = {
 	"Fake"
 };
 XToString( TimingSegmentType );
+
+/* Used by the ToString functions. A negative dec writes only the decimals that
+ * the number needs (used to save simfiles); otherwise it writes exactly dec. */
+static RString FormatValue( float fValue, int dec )
+{
+	return dec < 0 ? FloatToCleanString(fValue) : ssprintf("%.*f", dec, fValue);
+}
 
 #define LTCOMPARE(x)      if(this->x < other.x) return true; if(this->x > other.x) return false;
 
@@ -124,9 +132,7 @@ void FakeSegment::DebugPrint() const
 
 RString FakeSegment::ToString(int dec) const
 {
-	RString str = "%.0" + std::to_string(dec)
-		+ "f=%.0" + std::to_string(dec) + "f";
-	return ssprintf(str.c_str(), GetBeat(), GetLength());
+	return FormatValue(GetBeat(), dec) + "=" + FormatValue(GetLength(), dec);
 }
 
 void FakeSegment::Scale( int start, int length, int newLength )
@@ -141,9 +147,7 @@ void FakeSegment::Scale( int start, int length, int newLength )
 
 RString WarpSegment::ToString(int dec) const
 {
-	RString str = "%.0" + std::to_string(dec)
-		+ "f=%.0" + std::to_string(dec) + "f";
-	return ssprintf(str.c_str(), GetBeat(), GetLength());
+	return FormatValue(GetBeat(), dec) + "=" + FormatValue(GetLength(), dec);
 }
 
 void WarpSegment::Scale( int start, int length, int newLength )
@@ -159,18 +163,16 @@ void WarpSegment::Scale( int start, int length, int newLength )
 
 RString TickcountSegment::ToString(int dec) const
 {
-	const RString str = "%.0" + std::to_string(dec) + "f=%i";
-	return ssprintf(str.c_str(), GetBeat(), GetTicks());
+	return FormatValue(GetBeat(), dec) + "=" + ssprintf("%i", GetTicks());
 }
 RString ComboSegment::ToString(int dec) const
 {
-	RString str = "%.0" + std::to_string(dec) + "f=%i";
+	const RString str = FormatValue(GetBeat(), dec) + "=";
 	if (GetCombo() == GetMissCombo())
 	{
-		return ssprintf(str.c_str(), GetBeat(), GetCombo());
+		return str + ssprintf("%i", GetCombo());
 	}
-	str += "=%i";
-	return ssprintf(str.c_str(), GetBeat(), GetCombo(), GetMissCombo());
+	return str + ssprintf("%i=%i", GetCombo(), GetMissCombo());
 }
 
 std::vector<float> ComboSegment::GetValues() const
@@ -183,21 +185,17 @@ std::vector<float> ComboSegment::GetValues() const
 
 RString LabelSegment::ToString(int dec) const
 {
-	const RString str = "%.0" + std::to_string(dec) + "f=%s";
-	return ssprintf(str.c_str(), GetBeat(), GetLabel().c_str());
+	return FormatValue(GetBeat(), dec) + "=" + GetLabel();
 }
 
 RString BPMSegment::ToString(int dec) const
 {
-	const RString str = "%.0" + std::to_string(dec)
-	+ "f=%.0" + std::to_string(dec) + "f";
-	return ssprintf(str.c_str(), GetBeat(), GetBPM());
+	return FormatValue(GetBeat(), dec) + "=" + FormatValue(GetBPM(), dec);
 }
 
 RString TimeSignatureSegment::ToString(int dec) const
 {
-	const RString str = "%.0" + std::to_string(dec) + "f=%g=%i";
-	return ssprintf(str.c_str(), GetBeat(), GetNumF(), GetDen());
+	return FormatValue(GetBeat(), dec) + "=" + ssprintf("%g=%i", GetNumF(), GetDen());
 }
 
 std::vector<float> TimeSignatureSegment::GetValues() const
@@ -210,11 +208,10 @@ std::vector<float> TimeSignatureSegment::GetValues() const
 
 RString SpeedSegment::ToString(int dec) const
 {
-	const RString str = "%.0" + std::to_string(dec)
-		+ "f=%.0" + std::to_string(dec) + "f=%.0"
-		+ std::to_string(dec) + "f=%u";
-	return ssprintf(str.c_str(), GetBeat(), GetRatio(),
-		GetDelay(), static_cast<unsigned int>(GetUnit()));
+	return FormatValue(GetBeat(), dec) + "="
+		+ FormatValue(GetRatio(), dec) + "="
+		+ FormatValue(GetDelay(), dec)
+		+ ssprintf("=%u", static_cast<unsigned int>(GetUnit()));
 }
 
 std::vector<float> SpeedSegment::GetValues() const
@@ -248,23 +245,17 @@ void SpeedSegment::Scale( int start, int oldLength, int newLength )
 
 RString ScrollSegment::ToString(int dec) const
 {
-	const RString str = "%.0" + std::to_string(dec)
-		+ "f=%.0" + std::to_string(dec) + "f";
-	return ssprintf(str.c_str(), GetBeat(), GetRatio());
+	return FormatValue(GetBeat(), dec) + "=" + FormatValue(GetRatio(), dec);
 }
 
 RString StopSegment::ToString(int dec) const
 {
-	const RString str = "%.0" + std::to_string(dec)
-		+ "f=%.0" + std::to_string(dec) + "f";
-	return ssprintf(str.c_str(), GetBeat(), GetPause());
+	return FormatValue(GetBeat(), dec) + "=" + FormatValue(GetPause(), dec);
 }
 
 RString DelaySegment::ToString(int dec) const
 {
-	const RString str = "%.0" + std::to_string(dec)
-		+ "f=%.0" + std::to_string(dec) + "f";
-	return ssprintf(str.c_str(), GetBeat(), GetPause());
+	return FormatValue(GetBeat(), dec) + "=" + FormatValue(GetPause(), dec);
 }
 
 /**

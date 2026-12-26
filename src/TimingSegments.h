@@ -415,13 +415,14 @@ struct BPMSegment : public TimingSegment
 
 	BPMSegment( const BPMSegment &other ) :
 		TimingSegment( other.GetRow() ),
-		m_fBPS( other.GetBPS() ) { }
+		m_fBPS( other.GetBPS() ),
+		m_fBPM( other.GetBPM() ) { }
 
 	float GetBPS() const { return m_fBPS; }
-	float GetBPM() const { return m_fBPS * 60.0f; }
+	float GetBPM() const { return m_fBPM; }
 
-	void SetBPS( float fBPS ) { m_fBPS = fBPS; }
-	void SetBPM( float fBPM ) { m_fBPS = fBPM / 60.0f; }
+	void SetBPS( float fBPS ) { m_fBPS = fBPS; m_fBPM = fBPS * 60.0f; }
+	void SetBPM( float fBPM ) { m_fBPM = fBPM; m_fBPS = fBPM / 60.0f; }
 
 	RString ToString( int dec ) const;
 	std::vector<float> GetValues() const { return std::vector<float>(1, GetBPM()); }
@@ -443,6 +444,9 @@ struct BPMSegment : public TimingSegment
 private:
 	/** @brief The number of beats per second within this BPMSegment. */
 	float m_fBPS;
+	/** @brief The BPM exactly as it was set. Recomputing it from m_fBPS loses
+	 * precision for some values (e.g. 125 would become 124.999992). */
+	float m_fBPM;
 };
 
 /**

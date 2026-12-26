@@ -59,7 +59,7 @@ RString BackgroundChange::GetTextDescription() const
 	std::vector<RString> vsParts;
 	if( !m_def.m_sFile1.empty() )	vsParts.push_back( m_def.m_sFile1 );
 	if( !m_def.m_sFile2.empty() )	vsParts.push_back( m_def.m_sFile2 );
-	if( m_fRate!=1.0f )				vsParts.push_back( ssprintf("%.2f%%",m_fRate*100) );
+	if( m_fRate!=1.0f )				vsParts.push_back( FloatToCleanString(m_fRate*100, 2) + "%" );
 	if( !m_sTransition.empty() )	vsParts.push_back( m_sTransition );
 	if( !m_def.m_sEffect.empty() )	vsParts.push_back( m_def.m_sEffect );
 	if( !m_def.m_sColor1.empty() )	vsParts.push_back( m_def.m_sColor1 );
@@ -77,10 +77,10 @@ RString BackgroundChange::ToString() const
 	/* TODO:  Technically we need to double-escape the filename
 	 * (because it might contain '=') and then unescape the value
 	 * returned by the MsdFile. */
-	return ssprintf("%.3f=%s=%.3f=%d=%d=%d=%s=%s=%s=%s=%s",
-			this->m_fStartBeat,
+	return ssprintf("%s=%s=%s=%d=%d=%d=%s=%s=%s=%s=%s",
+			FloatToCleanString(this->m_fStartBeat).c_str(),
 			SmEscape(this->m_def.m_sFile1).c_str(),
-			this->m_fRate,
+			FloatToCleanString(this->m_fRate).c_str(),
 			this->m_sTransition == SBT_CrossFade,		// backward compat
 			this->m_def.m_sEffect == SBE_StretchRewind, 	// backward compat
 			this->m_def.m_sEffect != SBE_StretchNoLoop, 	// backward compat

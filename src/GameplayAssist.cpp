@@ -9,32 +9,48 @@
 
 void GameplayAssist::Init()
 {
-	m_soundAssistClap.Load(			THEME->GetPathS("GameplayAssist","clap"), true );
-	m_soundAssistMetronomeMeasure.Load(	THEME->GetPathS("GameplayAssist","metronome measure"), true );
-	m_soundAssistMetronomeBeat.Load(	THEME->GetPathS("GameplayAssist","metronome beat"), true );
+	RageSoundLoadParams params;
+	params.m_bSupportPan = true;
+	FOREACH_PlayerNumber( pn )
+	{
+		m_soundAssistClap[pn].Load(		THEME->GetPathS("GameplayAssist","clap"), true, &params );
+		m_soundAssistMetronomeMeasure[pn].Load(	THEME->GetPathS("GameplayAssist","metronome measure"), true, &params );
+		m_soundAssistMetronomeBeat[pn].Load(	THEME->GetPathS("GameplayAssist","metronome beat"), true, &params );
+	}
 }
 
-void GameplayAssist::PlayTicks( const NoteData &nd, const PlayerState *ps )
+void GameplayAssist::PlayTicks( const NoteData &nd, const PlayerState *ps, float fPan )
 {
 	bool bClap = GAMESTATE->m_SongOptions.GetCurrent().m_bAssistClap;
 	bool bMetronome = GAMESTATE->m_SongOptions.GetCurrent().m_bAssistMetronome;
 	if( !bClap  &&  !bMetronome )
 		return;
 
+	const PlayerNumber pn = ps->m_PlayerNumber;
+	// Demonstrations don't load the sounds.
+	if( !m_soundAssistClap[pn].IsLoaded() )
+		return;
+
+	m_soundAssistClap[pn].SetProperty( "Pan", fPan );
+	m_soundAssistMetronomeMeasure[pn].SetProperty( "Pan", fPan );
+	m_soundAssistMetronomeBeat[pn].SetProperty( "Pan", fPan );
+
 	/* Sound cards have a latency between when a sample is Play()ed and when the sound
 	 * will start coming out the speaker.  Compensate for this by boosting fPositionSeconds
 	 * ahead.  This is just to make sure that we request the sound early enough for it to
 	 * come out on time; the actual precise timing is handled by SetStartTime. */
-	SongPosition &position = GAMESTATE->m_pPlayerState[ps->m_PlayerNumber]->m_Position;
+	SongPosition &position = GAMESTATE->m_pPlayerState[pn]->m_Position;
 	float fPositionSeconds = position.m_fMusicSeconds;
 
 	//float fPositionSeconds = GAMESTATE->m_Position.m_fMusicSeconds;
 	fPositionSeconds += SOUNDMAN->GetPlayLatency() + (float)CommonMetrics::TICK_EARLY_SECONDS + 0.250f;
-	const TimingData &timing = *GAMESTATE->m_pCurSteps[ps->m_PlayerNumber]->GetTimingData();
+	const TimingData &timing = *GAMESTATE->m_pCurSteps[pn]->GetTimingData();
 	const float fSongBeat = timing.GetBeatFromElapsedTimeNoOffset( fPositionSeconds );
 
 	const int iSongRow = std::max( 0, BeatToNoteRowNotRounded( fSongBeat ) );
-	static int iRowLastCrossed = -1;
+	// Each player needs their own row, or one player's ticks would skip the other's.
+	static int iRowLastCrossedPerPlayer[NUM_PLAYERS] = { -1, -1 };
+	int &iRowLastCrossed = iRowLastCrossedPerPlayer[pn];
 	if( iSongRow < iRowLastCrossed )
 		iRowLastCrossed = iSongRow;
 
@@ -60,7 +76,7 @@ void GameplayAssist::PlayTicks( const NoteData &nd, const PlayerState *ps )
 
 			RageSoundParams p;
 			p.m_StartTime = position.m_LastBeatUpdate  + (fSecondsUntil - (float)CommonMetrics::TICK_EARLY_SECONDS);
-			m_soundAssistClap.Play(false, &p);
+			m_soundAssistClap[pn].Play(false, &p);
 		}
 	}
 
@@ -97,9 +113,9 @@ void GameplayAssist::PlayTicks( const NoteData &nd, const PlayerState *ps )
 			RageSoundParams p;
 			p.m_StartTime = position.m_LastBeatUpdate  + (fSecondsUntil - (float)CommonMetrics::TICK_EARLY_SECONDS);
 			if( bIsMeasure )
-				m_soundAssistMetronomeMeasure.Play(false, &p);
+				m_soundAssistMetronomeMeasure[pn].Play(false, &p);
 			else
-				m_soundAssistMetronomeBeat.Play(false, &p);
+				m_soundAssistMetronomeBeat[pn].Play(false, &p);
 		}
 	}
 
@@ -108,9 +124,12 @@ void GameplayAssist::PlayTicks( const NoteData &nd, const PlayerState *ps )
 
 void GameplayAssist::StopPlaying()
 {
-	m_soundAssistClap.StopPlaying();
-	m_soundAssistMetronomeMeasure.StopPlaying();
-	m_soundAssistMetronomeBeat.StopPlaying();
+	FOREACH_PlayerNumber( pn )
+	{
+		m_soundAssistClap[pn].StopPlaying();
+		m_soundAssistMetronomeMeasure[pn].StopPlaying();
+		m_soundAssistMetronomeBeat[pn].StopPlaying();
+	}
 }
 
 /*

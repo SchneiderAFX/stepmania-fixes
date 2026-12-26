@@ -102,9 +102,9 @@ std::vector<RString> AttackArray::ToVectorString() const
 	std::vector<RString> ret;
 	for (Attack const &a : *this)
 	{
-		ret.push_back(ssprintf("TIME=%f:LEN=%f:MODS=%s",
-				       a.fStartSecond,
-				       a.fSecsRemaining,
+		ret.push_back(ssprintf("TIME=%s:LEN=%s:MODS=%s",
+				       FloatToCleanString(a.fStartSecond).c_str(),
+				       FloatToCleanString(a.fSecsRemaining).c_str(),
 				       a.sModifiers.c_str()));
 	}
 	return ret;

@@ -1205,6 +1205,13 @@ static bool EnabledIfSet2GlobalBGAnimation();
 static bool EnabledIfSet2GlobalMovie();
 static bool EnabledIfSet2GlobalMovieSongGroup();
 static bool EnabledIfSet2GlobalMovieSongGroupAndGenre();
+/** @brief Drop the tiny error left by adding small steps to a float, so that
+ * holding a key to change a value doesn't end in something like 125.119965. */
+static float CleanFloat( float fValue )
+{
+	return StringToFloat( FloatToCleanString(fValue) );
+}
+
 /** @brief Rate row for the background change menu: 0% to 400% in steps of 1%. */
 static MenuRowDef MakeBGChangeRateRow()
 {
@@ -1961,6 +1968,16 @@ static ThemeMetric<RString> BEAT_0_OFFSET_FORMAT("ScreenEdit", "Beat0OffsetForma
 static ThemeMetric<RString> PREVIEW_START_FORMAT("ScreenEdit", "PreviewStartFormat");
 static ThemeMetric<RString> PREVIEW_LENGTH_FORMAT("ScreenEdit", "PreviewLengthFormat");
 static ThemeMetric<RString> RECORD_HOLD_TIME_FORMAT("ScreenEdit", "RecordHoldTimeFormat");
+// The same metric that ScoreKeeperNormal uses for the combo.
+static ThemeMetric<bool> COMBO_IS_PER_ROW( "Gameplay", "ComboIsPerRow" );
+
+/** @brief Count the steps the way the combo does: a jump is 1 step if the theme
+ * uses ComboIsPerRow, or one step for each arrow otherwise. */
+static int GetNumStepsForCombo( const NoteData &nd )
+{
+	return COMBO_IS_PER_ROW ? nd.GetNumRowsWithSimultaneousTaps( 1 ) : nd.GetNumTapNotes();
+}
+
 void ScreenEdit::UpdateTextInfo()
 {
 	if( m_pSteps == nullptr )
@@ -2064,7 +2081,7 @@ void ScreenEdit::UpdateTextInfo()
 	}
 	else
 	{
-		sText += ssprintf( NUM_STEPS_FORMAT.GetValue(), TAP_STEPS.GetValue().c_str(), m_NoteDataEdit.GetNumTapNotes() );
+		sText += ssprintf( NUM_STEPS_FORMAT.GetValue(), TAP_STEPS.GetValue().c_str(), GetNumStepsForCombo( m_NoteDataEdit ) );
 		sText += ssprintf( NUM_JUMPS_FORMAT.GetValue(), JUMPS.GetValue().c_str(), m_NoteDataEdit.GetNumJumps() );
 		sText += ssprintf( NUM_HANDS_FORMAT.GetValue(), HANDS.GetValue().c_str(), m_NoteDataEdit.GetNumHands() );
 		sText += ssprintf( NUM_HOLDS_FORMAT.GetValue(), HOLDS.GetValue().c_str(), m_NoteDataEdit.GetNumHoldNotes() );
@@ -2618,7 +2635,7 @@ bool ScreenEdit::InputEdit( const InputEventPlus &input, EditButton EditB )
 					fDelta *= 40;
 			}
 
-			float fNewBPM = fBPM + fDelta;
+			float fNewBPM = CleanFloat( fBPM + fDelta );
 			if(fNewBPM > 0.0f)
 			{
 				GetAppropriateTimingForUpdate().AddSegment(BPMSegment(GetRow(), fNewBPM));
@@ -2663,7 +2680,7 @@ bool ScreenEdit::InputEdit( const InputEventPlus &input, EditButton EditB )
 			else
 			{
 				std::vector<TimingSegment *> &stops = timing.GetTimingSegments(SEGMENT_STOP);
-				seg->SetPause(seg->GetPause() + fDelta);
+				seg->SetPause( CleanFloat(seg->GetPause() + fDelta) );
 				if( seg->GetPause() <= 0 )
 					stops.erase( stops.begin()+i, stops.begin()+i+1);
 			}
@@ -2709,7 +2726,7 @@ bool ScreenEdit::InputEdit( const InputEventPlus &input, EditButton EditB )
 			else
 			{
 				std::vector<TimingSegment *> &stops = timing.GetTimingSegments(SEGMENT_DELAY);
-				seg->SetPause(seg->GetPause() + fDelta);
+				seg->SetPause( CleanFloat(seg->GetPause() + fDelta) );
 				if( seg->GetPause() <= 0 )
 					stops.erase( stops.begin()+i, stops.begin()+i+1);
 			}
@@ -2739,7 +2756,8 @@ bool ScreenEdit::InputEdit( const InputEventPlus &input, EditButton EditB )
 				else
 					fDelta *= 40;
 			}
-			GetAppropriateTimingForUpdate().m_fBeat0OffsetInSeconds += fDelta;
+			TimingData &timing = GetAppropriateTimingForUpdate();
+			timing.m_fBeat0OffsetInSeconds = CleanFloat( timing.m_fBeat0OffsetInSeconds + fDelta );
 			(fDelta>0 ? m_soundValueIncrease : m_soundValueDecrease).Play(true);
 			if (GAMESTATE->m_bIsUsingStepTiming)
 			{
@@ -2748,7 +2766,8 @@ bool ScreenEdit::InputEdit( const InputEventPlus &input, EditButton EditB )
 			else
 			{
 				GAMESTATE->m_pCurSong->m_Attacks.UpdateStartTimes(fDelta);
-				GAMESTATE->m_pCurSong->m_fMusicSampleStartSeconds += fDelta;
+				GAMESTATE->m_pCurSong->m_fMusicSampleStartSeconds =
+					CleanFloat( GAMESTATE->m_pCurSong->m_fMusicSampleStartSeconds + fDelta );
 			}
 			SetDirty( true );
 		}
@@ -2778,12 +2797,12 @@ bool ScreenEdit::InputEdit( const InputEventPlus &input, EditButton EditB )
 
 			if( EditB == EDIT_BUTTON_SAMPLE_LENGTH_DOWN || EditB == EDIT_BUTTON_SAMPLE_LENGTH_UP )
 			{
-				m_pSong->m_fMusicSampleLengthSeconds += fDelta;
+				m_pSong->m_fMusicSampleLengthSeconds = CleanFloat( m_pSong->m_fMusicSampleLengthSeconds + fDelta );
 				m_pSong->m_fMusicSampleLengthSeconds = std::max(m_pSong->m_fMusicSampleLengthSeconds, 0.0f);
 			}
 			else
 			{
-				m_pSong->m_fMusicSampleStartSeconds += fDelta;
+				m_pSong->m_fMusicSampleStartSeconds = CleanFloat( m_pSong->m_fMusicSampleStartSeconds + fDelta );
 				m_pSong->m_fMusicSampleStartSeconds = std::max(m_pSong->m_fMusicSampleStartSeconds, 0.0f);
 			}
 			(fDelta>0 ? m_soundValueIncrease : m_soundValueDecrease).Play(true);
@@ -2985,7 +3004,7 @@ bool ScreenEdit::InputEdit( const InputEventPlus &input, EditButton EditB )
 
 			if( iAttack >= 0 )
 			{
-				const RString sDuration = std::to_string(ce.attacks[iAttack].fSecsRemaining );
+				const RString sDuration = FloatToCleanString(ce.attacks[iAttack].fSecsRemaining );
 
 				g_InsertCourseAttack.rows[remove].bEnabled = true;
 				if( g_InsertCourseAttack.rows[duration].choices.size() == 9 )
@@ -4196,14 +4215,14 @@ void ScreenEdit::HandleScreenMessage( const ScreenMessage SM )
 		{
 			ScreenTextEntry::TextEntry(SM_BackFromEditingAttackStart,
 									   EDIT_ATTACK_START,
-									   std::to_string(attack.fStartSecond),
+									   FloatToCleanString(attack.fStartSecond),
 									   10);
 		}
 		else if (option == 1) // adjusting the length of the attack
 		{
 			ScreenTextEntry::TextEntry(SM_BackFromEditingAttackLength,
 									   EDIT_ATTACK_LENGTH,
-									   std::to_string(attack.fSecsRemaining),
+									   FloatToCleanString(attack.fSecsRemaining),
 									   10);
 		}
 		else if (option >= 2 + mods.size()) // adding a new mod
@@ -4275,7 +4294,7 @@ void ScreenEdit::HandleScreenMessage( const ScreenMessage SM )
 															 true,
 															 0,
 															 nullptr));
-				g_IndividualAttack.rows[0].SetOneUnthemedChoice(std::to_string(attack.fStartSecond));
+				g_IndividualAttack.rows[0].SetOneUnthemedChoice(FloatToCleanString(attack.fStartSecond));
 				g_IndividualAttack.rows.push_back(MenuRowDef(1,
 															 "Secs Remaining",
 															 true,
@@ -4284,7 +4303,7 @@ void ScreenEdit::HandleScreenMessage( const ScreenMessage SM )
 															 true,
 															 0,
 															 nullptr));
-				g_IndividualAttack.rows[1].SetOneUnthemedChoice(std::to_string(attack.fSecsRemaining));
+				g_IndividualAttack.rows[1].SetOneUnthemedChoice(FloatToCleanString(attack.fSecsRemaining));
 				std::vector<RString> mods;
 				split(attack.sModifiers, ",", mods);
 				for (unsigned i = 0; i < mods.size(); ++i)
@@ -4900,10 +4919,10 @@ void ScreenEdit::DisplayTimingMenu()
 	// bool bIsSelecting = ( (m_NoteFieldEdit.m_iEndMarker != -1) && (m_NoteFieldEdit.m_iBeginMarker != -1) );
 
 
-	g_TimingDataInformation.rows[beat_0_offset].SetOneUnthemedChoice( std::to_string(pTime.m_fBeat0OffsetInSeconds) );
-	g_TimingDataInformation.rows[bpm].SetOneUnthemedChoice( std::to_string(pTime.GetBPMAtRow( row ) ) );
-	g_TimingDataInformation.rows[stop].SetOneUnthemedChoice( std::to_string(pTime.GetStopAtRow( row ) ) ) ;
-	g_TimingDataInformation.rows[delay].SetOneUnthemedChoice( std::to_string(pTime.GetDelayAtRow( row ) ) );
+	g_TimingDataInformation.rows[beat_0_offset].SetOneUnthemedChoice( FloatToCleanString(pTime.m_fBeat0OffsetInSeconds) );
+	g_TimingDataInformation.rows[bpm].SetOneUnthemedChoice( FloatToCleanString(pTime.GetBPMAtRow( row ) ) );
+	g_TimingDataInformation.rows[stop].SetOneUnthemedChoice( FloatToCleanString(pTime.GetStopAtRow( row ) ) ) ;
+	g_TimingDataInformation.rows[delay].SetOneUnthemedChoice( FloatToCleanString(pTime.GetDelayAtRow( row ) ) );
 	{
 		const TimeSignatureSegment *pSig = pTime.GetTimeSignatureSegmentAtRow( row );
 		g_TimingDataInformation.rows[time_signature].SetOneUnthemedChoice( ssprintf("%g / %d", pSig->GetNumF(), pSig->GetDen() ) );
@@ -4914,15 +4933,15 @@ void ScreenEdit::DisplayTimingMenu()
 	g_TimingDataInformation.rows[combo].SetOneUnthemedChoice( ssprintf("%d / %d",
 																	   pTime.GetComboAtRow( row ),
 																	   pTime.GetMissComboAtRow( row ) ) );
-	g_TimingDataInformation.rows[warp].SetOneUnthemedChoice( std::to_string(pTime.GetWarpAtRow( row ) ) );
-	g_TimingDataInformation.rows[speed_percent].SetOneUnthemedChoice( bHasSpeedOnThisRow ? std::to_string(pTime.GetSpeedPercentAtRow( row ) ) : "---" );
-	g_TimingDataInformation.rows[speed_wait].SetOneUnthemedChoice( bHasSpeedOnThisRow ? std::to_string(pTime.GetSpeedWaitAtRow( row ) ) : "---" );
+	g_TimingDataInformation.rows[warp].SetOneUnthemedChoice( FloatToCleanString(pTime.GetWarpAtRow( row ) ) );
+	g_TimingDataInformation.rows[speed_percent].SetOneUnthemedChoice( bHasSpeedOnThisRow ? FloatToCleanString(pTime.GetSpeedPercentAtRow( row ) ) : RString("---") );
+	g_TimingDataInformation.rows[speed_wait].SetOneUnthemedChoice( bHasSpeedOnThisRow ? FloatToCleanString(pTime.GetSpeedWaitAtRow( row ) ) : RString("---") );
 
 	RString starting = ( pTime.GetSpeedModeAtRow( row ) == 1 ? "Seconds" : "Beats" );
 	g_TimingDataInformation.rows[speed_mode].SetOneUnthemedChoice( starting.c_str() );
 
-	g_TimingDataInformation.rows[scroll].SetOneUnthemedChoice( std::to_string(pTime.GetScrollAtRow( row ) ) );
-	g_TimingDataInformation.rows[fake].SetOneUnthemedChoice( std::to_string(pTime.GetFakeAtRow( row ) ) );
+	g_TimingDataInformation.rows[scroll].SetOneUnthemedChoice( FloatToCleanString(pTime.GetScrollAtRow( row ) ) );
+	g_TimingDataInformation.rows[fake].SetOneUnthemedChoice( FloatToCleanString(pTime.GetFakeAtRow( row ) ) );
 
 	// g_TimingDataInformation.rows[speed_percent].bEnabled = !bIsSelecting;
 	g_TimingDataInformation.rows[speed_wait].bEnabled = bHasSpeedOnThisRow;
@@ -5039,8 +5058,8 @@ void ScreenEdit::HandleMainMenuChoice( MainMenuChoice c, const std::vector<int> 
 				g_StepsInformation.rows[step_credit].bEnabled = (EDIT_MODE.GetValue() >= EditMode_Full);
 				g_StepsInformation.rows[step_credit].SetOneUnthemedChoice( pSteps->GetCredit() );
 				g_StepsInformation.rows[step_display_bpm].iDefaultChoice = pSteps->GetDisplayBPM();
-				g_StepsInformation.rows[step_min_bpm].SetOneUnthemedChoice( std::to_string(pSteps->GetMinBPM()));
-				g_StepsInformation.rows[step_max_bpm].SetOneUnthemedChoice( std::to_string(pSteps->GetMaxBPM()));
+				g_StepsInformation.rows[step_min_bpm].SetOneUnthemedChoice( FloatToCleanString(pSteps->GetMinBPM()));
+				g_StepsInformation.rows[step_max_bpm].SetOneUnthemedChoice( FloatToCleanString(pSteps->GetMaxBPM()));
 				g_StepsInformation.rows[step_music].bEnabled = (EDIT_MODE.GetValue() >= EditMode_Full);
 				g_StepsInformation.rows[step_music].SetOneUnthemedChoice( pSteps->GetMusicFile() );
 				EditMiniMenu( &g_StepsInformation, SM_BackFromStepsInformation, SM_None );
@@ -5074,7 +5093,7 @@ void ScreenEdit::HandleMainMenuChoice( MainMenuChoice c, const std::vector<int> 
 			}
 			else
 			{
-				g_StepsData.rows[tap_notes].SetOneUnthemedChoice( ssprintf("%d", m_NoteDataEdit.GetNumTapNotes()) );
+				g_StepsData.rows[tap_notes].SetOneUnthemedChoice( ssprintf("%d", GetNumStepsForCombo( m_NoteDataEdit )) );
 				g_StepsData.rows[jumps].SetOneUnthemedChoice( ssprintf("%d", m_NoteDataEdit.GetNumJumps()) );
 				g_StepsData.rows[hands].SetOneUnthemedChoice( ssprintf("%d", m_NoteDataEdit.GetNumHands()) );
 				g_StepsData.rows[quads].SetOneUnthemedChoice( ssprintf("%d", m_NoteDataEdit.GetNumQuads()) );
@@ -5121,12 +5140,12 @@ void ScreenEdit::HandleMainMenuChoice( MainMenuChoice c, const std::vector<int> 
 				g_SongInformation.rows[main_title_transliteration].SetOneUnthemedChoice( pSong->m_sMainTitleTranslit );
 				g_SongInformation.rows[sub_title_transliteration].SetOneUnthemedChoice( pSong->m_sSubTitleTranslit );
 				g_SongInformation.rows[artist_transliteration].SetOneUnthemedChoice( pSong->m_sArtistTranslit );
-				g_SongInformation.rows[last_second_hint].SetOneUnthemedChoice( std::to_string(pSong->GetSpecifiedLastSecond()) );
-				g_SongInformation.rows[preview_start].SetOneUnthemedChoice( std::to_string(pSong->m_fMusicSampleStartSeconds) );
-				g_SongInformation.rows[preview_length].SetOneUnthemedChoice( std::to_string(pSong->m_fMusicSampleLengthSeconds) );
+				g_SongInformation.rows[last_second_hint].SetOneUnthemedChoice( FloatToCleanString(pSong->GetSpecifiedLastSecond()) );
+				g_SongInformation.rows[preview_start].SetOneUnthemedChoice( FloatToCleanString(pSong->m_fMusicSampleStartSeconds) );
+				g_SongInformation.rows[preview_length].SetOneUnthemedChoice( FloatToCleanString(pSong->m_fMusicSampleLengthSeconds) );
 				g_SongInformation.rows[display_bpm].iDefaultChoice = pSong->m_DisplayBPMType;
-				g_SongInformation.rows[min_bpm].SetOneUnthemedChoice( std::to_string(pSong->m_fSpecifiedBPMMin) );
-				g_SongInformation.rows[max_bpm].SetOneUnthemedChoice( std::to_string(pSong->m_fSpecifiedBPMMax) );
+				g_SongInformation.rows[min_bpm].SetOneUnthemedChoice( FloatToCleanString(pSong->m_fSpecifiedBPMMin) );
+				g_SongInformation.rows[max_bpm].SetOneUnthemedChoice( FloatToCleanString(pSong->m_fSpecifiedBPMMax) );
 
 				EditMiniMenu( &g_SongInformation, SM_BackFromSongInformation );
 			}
@@ -5817,7 +5836,7 @@ void ScreenEdit::HandleStepsInformationChoice( StepsInformationChoice c, const s
 		case step_min_bpm:
 		{
 			ScreenTextEntry::TextEntry(SM_None, ENTER_MIN_BPM,
-									   std::to_string(pSteps->GetMinBPM()), 20,
+									   FloatToCleanString(pSteps->GetMinBPM()), 20,
 									   ScreenTextEntry::FloatValidate,
 									   ChangeStepsMinBPM, nullptr);
 			break;
@@ -5825,7 +5844,7 @@ void ScreenEdit::HandleStepsInformationChoice( StepsInformationChoice c, const s
 		case step_max_bpm:
 		{
 			ScreenTextEntry::TextEntry(SM_None, ENTER_MAX_BPM,
-									   std::to_string(pSteps->GetMaxBPM()), 20,
+									   FloatToCleanString(pSteps->GetMaxBPM()), 20,
 									   ScreenTextEntry::FloatValidate,
 									   ChangeStepsMaxBPM, nullptr);
 			break;
@@ -5895,27 +5914,27 @@ void ScreenEdit::HandleSongInformationChoice( SongInformationChoice c, const std
 		break;
 	case last_second_hint:
 		ScreenTextEntry::TextEntry( SM_None, ENTER_LAST_SECOND_HINT,
-					   std::to_string(pSong->GetSpecifiedLastSecond()), 20,
+					   FloatToCleanString(pSong->GetSpecifiedLastSecond()), 20,
 					   ScreenTextEntry::FloatValidate, ChangeLastSecondHint, nullptr );
 		break;
 	case preview_start:
 		ScreenTextEntry::TextEntry( SM_None, ENTER_PREVIEW_START,
-					   std::to_string(pSong->m_fMusicSampleStartSeconds), 20,
+					   FloatToCleanString(pSong->m_fMusicSampleStartSeconds), 20,
 					   ScreenTextEntry::FloatValidate, ChangePreviewStart, nullptr );
 		break;
 	case preview_length:
 		ScreenTextEntry::TextEntry( SM_None, ENTER_PREVIEW_LENGTH,
-					   std::to_string(pSong->m_fMusicSampleLengthSeconds), 20,
+					   FloatToCleanString(pSong->m_fMusicSampleLengthSeconds), 20,
 					   ScreenTextEntry::FloatValidate, ChangePreviewLength, nullptr );
 		break;
 	case min_bpm:
 		ScreenTextEntry::TextEntry( SM_None, ENTER_MIN_BPM,
-					   std::to_string(pSong->m_fSpecifiedBPMMin), 20,
+					   FloatToCleanString(pSong->m_fSpecifiedBPMMin), 20,
 					   ScreenTextEntry::FloatValidate, ChangeMinBPM, nullptr );
 		break;
 	case max_bpm:
 		ScreenTextEntry::TextEntry( SM_None, ENTER_MAX_BPM,
-					   std::to_string(pSong->m_fSpecifiedBPMMax), 20,
+					   FloatToCleanString(pSong->m_fSpecifiedBPMMax), 20,
 					   ScreenTextEntry::FloatValidate, ChangeMaxBPM, nullptr );
 		break;
 	default: break;
@@ -5948,7 +5967,7 @@ void ScreenEdit::HandleTimingDataInformationChoice( TimingDataInformationChoice 
 		ScreenTextEntry::TextEntry(
 			SM_BackFromBeat0Change,
 			ENTER_BEAT_0_OFFSET,
-			std::to_string(GetAppropriateTiming().m_fBeat0OffsetInSeconds),
+			FloatToCleanString(GetAppropriateTiming().m_fBeat0OffsetInSeconds),
 			20
 			);
 		break;
@@ -5956,7 +5975,7 @@ void ScreenEdit::HandleTimingDataInformationChoice( TimingDataInformationChoice 
 		ScreenTextEntry::TextEntry(
 			SM_BackFromBPMChange,
 			ENTER_BPM_VALUE,
-			std::to_string( GetAppropriateTiming().GetBPMAtBeat( GetBeat() ) ),
+			FloatToCleanString( GetAppropriateTiming().GetBPMAtBeat( GetBeat() ) ),
 			10
 			);
 		break;
@@ -5964,7 +5983,7 @@ void ScreenEdit::HandleTimingDataInformationChoice( TimingDataInformationChoice 
 		ScreenTextEntry::TextEntry(
 			SM_BackFromStopChange,
 			ENTER_STOP_VALUE,
-			std::to_string( GetAppropriateTiming().GetStopAtBeat( GetBeat() ) ),
+			FloatToCleanString( GetAppropriateTiming().GetStopAtBeat( GetBeat() ) ),
 			10
 			);
 		break;
@@ -5972,7 +5991,7 @@ void ScreenEdit::HandleTimingDataInformationChoice( TimingDataInformationChoice 
 		ScreenTextEntry::TextEntry(
 			SM_BackFromDelayChange,
 			ENTER_DELAY_VALUE,
-			std::to_string( GetAppropriateTiming().GetDelayAtBeat( GetBeat() ) ),
+			FloatToCleanString( GetAppropriateTiming().GetDelayAtBeat( GetBeat() ) ),
 			10
 		);
 		break;
@@ -6018,7 +6037,7 @@ void ScreenEdit::HandleTimingDataInformationChoice( TimingDataInformationChoice 
 		ScreenTextEntry::TextEntry(
 		   SM_BackFromWarpChange,
 		   ENTER_WARP_VALUE,
-		   std::to_string( GetAppropriateTiming().GetWarpAtBeat( GetBeat() ) ),
+		   FloatToCleanString( GetAppropriateTiming().GetWarpAtBeat( GetBeat() ) ),
 		   10
 		   );
 		break;
@@ -6026,7 +6045,7 @@ void ScreenEdit::HandleTimingDataInformationChoice( TimingDataInformationChoice 
 		ScreenTextEntry::TextEntry(
 		   SM_BackFromSpeedPercentChange,
 		   ENTER_SPEED_PERCENT_VALUE,
-		   std::to_string( GetAppropriateTiming().GetSpeedSegmentAtBeat( GetBeat() )->GetRatio() ),
+		   FloatToCleanString( GetAppropriateTiming().GetSpeedSegmentAtBeat( GetBeat() )->GetRatio() ),
 		   10
 		   );
 		break;
@@ -6034,7 +6053,7 @@ void ScreenEdit::HandleTimingDataInformationChoice( TimingDataInformationChoice 
 		ScreenTextEntry::TextEntry(
 		   SM_BackFromScrollChange,
 		   ENTER_SCROLL_VALUE,
-		   std::to_string( GetAppropriateTiming().GetScrollSegmentAtBeat( GetBeat() )->GetRatio() ),
+		   FloatToCleanString( GetAppropriateTiming().GetScrollSegmentAtBeat( GetBeat() )->GetRatio() ),
 		   10
 		   );
 		break;
@@ -6042,7 +6061,7 @@ void ScreenEdit::HandleTimingDataInformationChoice( TimingDataInformationChoice 
 		ScreenTextEntry::TextEntry(
 		   SM_BackFromSpeedWaitChange,
 		   ENTER_SPEED_WAIT_VALUE,
-		   std::to_string( GetAppropriateTiming().GetSpeedSegmentAtBeat( GetBeat() )->GetDelay() ),
+		   FloatToCleanString( GetAppropriateTiming().GetSpeedSegmentAtBeat( GetBeat() )->GetDelay() ),
 		   10
 		   );
 		break;
@@ -6062,7 +6081,7 @@ void ScreenEdit::HandleTimingDataInformationChoice( TimingDataInformationChoice 
 			ScreenTextEntry::TextEntry(
 				SM_BackFromFakeChange,
 				ENTER_FAKE_VALUE,
-			        std::to_string(GetAppropriateTiming().GetFakeAtBeat( GetBeat() ) ),
+			        FloatToCleanString(GetAppropriateTiming().GetFakeAtBeat( GetBeat() ) ),
 				10
 			);
 			break;

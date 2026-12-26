@@ -14,17 +14,18 @@ public:
 	/**
 	 * @brief Play the sounds in question for the particular chart.
 	 * @param nd the note data used for playing the ticks.
-	 * @param ps the player's state (and number) for Split Timing. */
-	void PlayTicks( const NoteData &nd, const PlayerState *ps );
+	 * @param ps the player's state (and number) for Split Timing.
+	 * @param fPan the side to play the sounds on: -1 is left, 0 is both, 1 is right. */
+	void PlayTicks( const NoteData &nd, const PlayerState *ps, float fPan = 0.0f );
 	/** @brief Stop playing the sounds. */
 	void StopPlaying();
 private:
 	/** @brief the sound made when a note is to be hit. */
-	RageSound	m_soundAssistClap;
+	RageSound	m_soundAssistClap[NUM_PLAYERS];
 	/** @brief the sound made when crossing a new measure. */
-	RageSound	m_soundAssistMetronomeMeasure;
+	RageSound	m_soundAssistMetronomeMeasure[NUM_PLAYERS];
 	/** @brief the sound made when crossing a new beat. */
-	RageSound	m_soundAssistMetronomeBeat;
+	RageSound	m_soundAssistMetronomeBeat[NUM_PLAYERS];
 
 };
 

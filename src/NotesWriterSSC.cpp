@@ -46,16 +46,16 @@ struct TimingTagWriter {
 
 	void Write( const int row, const char *value )
 	{
-		m_pvsLines->push_back( m_sNext + ssprintf( "%.6f=%s", NoteRowToBeat(row), value ) );
+		m_pvsLines->push_back( m_sNext + ssprintf( "%s=%s", FloatToCleanString(NoteRowToBeat(row)).c_str(), value ) );
 		m_sNext = ",";
 	}
 
-	void Write( const int row, const float value )        { Write( row, ssprintf( "%.6f",  value ) ); }
+	void Write( const int row, const float value )        { Write( row, ssprintf( "%s", FloatToCleanString(value).c_str() ) ); }
 	void Write( const int row, const int value )          { Write( row, ssprintf( "%d",    value ) ); }
 	void Write( const int row, const int a, const int b ) { Write( row, ssprintf( "%d=%d", a, b ) );  }
-	void Write( const int row, const float a, const float b ) { Write( row, ssprintf( "%.6f=%.6f", a, b) ); }
+	void Write( const int row, const float a, const float b ) { Write( row, ssprintf( "%s=%s", FloatToCleanString(a).c_str(), FloatToCleanString(b).c_str()) ); }
 	void Write( const int row, const float a, const float b, const unsigned short c )
-		{ Write( row, ssprintf( "%.6f=%.6f=%hd", a, b, c) ); }
+		{ Write( row, ssprintf( "%s=%s=%hd", FloatToCleanString(a).c_str(), FloatToCleanString(b).c_str(), c) ); }
 
 	void Init( const RString sTag ) { m_sNext = "#" + sTag + ":"; }
 	void Finish( ) { m_pvsLines->push_back( ( m_sNext != "," ? m_sNext : RString("") ) + ";" ); }
@@ -181,30 +181,33 @@ static void GetTimingTags( std::vector<RString> &lines, const TimingData &timing
 	w.Finish();
 }
 
+// A negative value tells ToVectorString to write only the decimals needed.
+static const int SAVE_DECIMALS = -1;
+
 static void WriteTimingTags( RageFile &f, const TimingData &timing, bool bIsSong = false )
 {
 	f.PutLine(ssprintf("#BPMS:%s;",
-			   join(",\r\n", timing.ToVectorString(SEGMENT_BPM, 3)).c_str()));
+			   join(",\r\n", timing.ToVectorString(SEGMENT_BPM, SAVE_DECIMALS)).c_str()));
 	f.PutLine(ssprintf("#STOPS:%s;",
-			   join(",\r\n", timing.ToVectorString(SEGMENT_STOP, 3)).c_str()));
+			   join(",\r\n", timing.ToVectorString(SEGMENT_STOP, SAVE_DECIMALS)).c_str()));
 	f.PutLine(ssprintf("#DELAYS:%s;",
-			   join(",\r\n", timing.ToVectorString(SEGMENT_DELAY, 3)).c_str()));
+			   join(",\r\n", timing.ToVectorString(SEGMENT_DELAY, SAVE_DECIMALS)).c_str()));
 	f.PutLine(ssprintf("#WARPS:%s;",
-			   join(",\r\n", timing.ToVectorString(SEGMENT_WARP, 3)).c_str()));
+			   join(",\r\n", timing.ToVectorString(SEGMENT_WARP, SAVE_DECIMALS)).c_str()));
 	f.PutLine(ssprintf("#TIMESIGNATURES:%s;",
-			   join(",\r\n", timing.ToVectorString(SEGMENT_TIME_SIG, 3)).c_str()));
+			   join(",\r\n", timing.ToVectorString(SEGMENT_TIME_SIG, SAVE_DECIMALS)).c_str()));
 	f.PutLine(ssprintf("#TICKCOUNTS:%s;",
-			   join(",\r\n", timing.ToVectorString(SEGMENT_TICKCOUNT, 3)).c_str()));
+			   join(",\r\n", timing.ToVectorString(SEGMENT_TICKCOUNT, SAVE_DECIMALS)).c_str()));
 	f.PutLine(ssprintf("#COMBOS:%s;",
-			   join(",\r\n", timing.ToVectorString(SEGMENT_COMBO, 3)).c_str()));
+			   join(",\r\n", timing.ToVectorString(SEGMENT_COMBO, SAVE_DECIMALS)).c_str()));
 	f.PutLine(ssprintf("#SPEEDS:%s;",
-			   join(",\r\n", timing.ToVectorString(SEGMENT_SPEED, 3)).c_str()));
+			   join(",\r\n", timing.ToVectorString(SEGMENT_SPEED, SAVE_DECIMALS)).c_str()));
 	f.PutLine(ssprintf("#SCROLLS:%s;",
-			   join(",\r\n", timing.ToVectorString(SEGMENT_SCROLL, 3)).c_str()));
+			   join(",\r\n", timing.ToVectorString(SEGMENT_SCROLL, SAVE_DECIMALS)).c_str()));
 	f.PutLine(ssprintf("#FAKES:%s;",
-			   join(",\r\n", timing.ToVectorString(SEGMENT_FAKE, 3)).c_str()));
+			   join(",\r\n", timing.ToVectorString(SEGMENT_FAKE, SAVE_DECIMALS)).c_str()));
 	f.PutLine(ssprintf("#LABELS:%s;",
-			   join(",\r\n", timing.ToVectorString(SEGMENT_LABEL, 3)).c_str()));
+			   join(",\r\n", timing.ToVectorString(SEGMENT_LABEL, SAVE_DECIMALS)).c_str()));
 
 }
 
@@ -246,9 +249,9 @@ static void WriteGlobalTags( RageFile &f, const Song &out )
 			f.PutLine( "#INSTRUMENTTRACK:" + s + ";\n" );
 		}
 	}
-	f.PutLine( ssprintf( "#OFFSET:%.6f;", out.m_SongTiming.m_fBeat0OffsetInSeconds ) );
-	f.PutLine( ssprintf( "#SAMPLESTART:%.6f;", out.m_fMusicSampleStartSeconds ) );
-	f.PutLine( ssprintf( "#SAMPLELENGTH:%.6f;", out.m_fMusicSampleLengthSeconds ) );
+	f.PutLine( ssprintf( "#OFFSET:%s;", FloatToCleanString(out.m_SongTiming.m_fBeat0OffsetInSeconds).c_str() ) );
+	f.PutLine( ssprintf( "#SAMPLESTART:%s;", FloatToCleanString(out.m_fMusicSampleStartSeconds).c_str() ) );
+	f.PutLine( ssprintf( "#SAMPLELENGTH:%s;", FloatToCleanString(out.m_fMusicSampleLengthSeconds).c_str() ) );
 
 	f.Write( "#SELECTABLE:" );
 	switch(out.m_SelectionDisplay)
@@ -277,9 +280,9 @@ static void WriteGlobalTags( RageFile &f, const Song &out )
 			break;
 		case DISPLAY_BPM_SPECIFIED:
 			if( out.m_fSpecifiedBPMMin == out.m_fSpecifiedBPMMax )
-				f.PutLine( ssprintf( "#DISPLAYBPM:%.6f;", out.m_fSpecifiedBPMMin ) );
+				f.PutLine( ssprintf( "#DISPLAYBPM:%s;", FloatToCleanString(out.m_fSpecifiedBPMMin).c_str() ) );
 			else
-				f.PutLine( ssprintf( "#DISPLAYBPM:%.6f:%.6f;", out.m_fSpecifiedBPMMin, out.m_fSpecifiedBPMMax ) );
+				f.PutLine( ssprintf( "#DISPLAYBPM:%s:%s;", FloatToCleanString(out.m_fSpecifiedBPMMin).c_str(), FloatToCleanString(out.m_fSpecifiedBPMMax).c_str() ) );
 			break;
 		case DISPLAY_BPM_RANDOM:
 			f.PutLine( ssprintf( "#DISPLAYBPM:*;" ) );
@@ -291,7 +294,7 @@ static void WriteGlobalTags( RageFile &f, const Song &out )
 	WriteTimingTags( f, out.m_SongTiming, true );
 
 	if( out.GetSpecifiedLastSecond() > 0 )
-		f.PutLine( ssprintf("#LASTSECONDHINT:%.6f;", out.GetSpecifiedLastSecond()) );
+		f.PutLine( ssprintf("#LASTSECONDHINT:%s;", FloatToCleanString(out.GetSpecifiedLastSecond()).c_str()) );
 
 	FOREACH_BackgroundLayer( b )
 	{
@@ -310,7 +313,7 @@ static void WriteGlobalTags( RageFile &f, const Song &out )
 		 * See SSCLoader::TidyUpData. This tag will be removed on load. Add it
 		 * at a very high beat, so it won't cause problems if loaded in older versions. */
 		if( b==0 && !out.GetBackgroundChanges(b).empty() )
-			f.PutLine( "99999=-nosongbg-=1.000=0=0=0 // don't automatically add -songbackground-" );
+			f.PutLine( "99999=-nosongbg-=1=0=0=0 // don't automatically add -songbackground-" );
 		f.PutLine( ";" );
 	}
 
@@ -345,8 +348,8 @@ static void WriteGlobalTags( RageFile &f, const Song &out )
 	for(unsigned j = 0; j < out.m_Attacks.size(); j++)
 	{
 		const Attack &a = out.m_Attacks[j];
-		f.Write( ssprintf( "  TIME=%.2f:LEN=%.2f:MODS=%s",
-			a.fStartSecond, a.fSecsRemaining, a.sModifiers.c_str() ) );
+		f.Write( ssprintf( "  TIME=%s:LEN=%s:MODS=%s",
+			FloatToCleanString(a.fStartSecond).c_str(), FloatToCleanString(a.fSecsRemaining).c_str(), a.sModifiers.c_str() ) );
 
 		if( j+1 < out.m_Attacks.size() )
 			f.Write( ":" );
@@ -388,7 +391,7 @@ static RString GetSSCNoteData( const Song &song, const Steps &in, bool bSavingCa
 	{
 		const RadarValues &rv = in.GetRadarValues( pn );
 		FOREACH_ENUM( RadarCategory, rc )
-			asRadarValues.push_back( ssprintf("%.6f", rv[rc]) );
+			asRadarValues.push_back( ssprintf("%s", FloatToCleanString(rv[rc]).c_str()) );
 	}
 	lines.push_back( ssprintf( "#RADARVALUES:%s;", join(",",asRadarValues).c_str() ) );
 
@@ -398,7 +401,7 @@ static RString GetSSCNoteData( const Song &song, const Steps &in, bool bSavingCa
 	// timing.  Write out the corresponding tags.
 	if( !in.m_Timing.empty() )
 	{
-		lines.push_back( ssprintf( "#OFFSET:%.6f;", in.m_Timing.m_fBeat0OffsetInSeconds ) );
+		lines.push_back( ssprintf( "#OFFSET:%s;", FloatToCleanString(in.m_Timing.m_fBeat0OffsetInSeconds).c_str() ) );
 		GetTimingTags( lines, in.m_Timing );
 	}
 
@@ -416,9 +419,9 @@ static RString GetSSCNoteData( const Song &song, const Steps &in, bool bSavingCa
 			float small = in.GetMinBPM();
 			float big = in.GetMaxBPM();
 			if (small == big)
-				lines.push_back( ssprintf( "#DISPLAYBPM:%.6f;", small ) );
+				lines.push_back( ssprintf( "#DISPLAYBPM:%s;", FloatToCleanString(small).c_str() ) );
 			else
-				lines.push_back( ssprintf( "#DISPLAYBPM:%.6f:%.6f;", small, big ) );
+				lines.push_back( ssprintf( "#DISPLAYBPM:%s:%s;", FloatToCleanString(small).c_str(), FloatToCleanString(big).c_str() ) );
 			break;
 		}
 		case DISPLAY_BPM_RANDOM:

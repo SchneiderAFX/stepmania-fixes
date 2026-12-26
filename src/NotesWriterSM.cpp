@@ -41,12 +41,12 @@ static void WriteGlobalTags( RageFileBasic &f, Song &out )
 	f.PutLine( ssprintf( "#LYRICSPATH:%s;", SmEscape(out.m_sLyricsFile).c_str() ) );
 	f.PutLine( ssprintf( "#CDTITLE:%s;", SmEscape(out.m_sCDTitleFile).c_str() ) );
 	f.PutLine( ssprintf( "#MUSIC:%s;", SmEscape(out.m_sMusicFile).c_str() ) );
-	f.PutLine( ssprintf( "#OFFSET:%.6f;", out.m_SongTiming.m_fBeat0OffsetInSeconds ) );
-	f.PutLine( ssprintf( "#SAMPLESTART:%.6f;", out.m_fMusicSampleStartSeconds ) );
-	f.PutLine( ssprintf( "#SAMPLELENGTH:%.6f;", out.m_fMusicSampleLengthSeconds ) );
+	f.PutLine( ssprintf( "#OFFSET:%s;", FloatToCleanString(out.m_SongTiming.m_fBeat0OffsetInSeconds).c_str() ) );
+	f.PutLine( ssprintf( "#SAMPLESTART:%s;", FloatToCleanString(out.m_fMusicSampleStartSeconds).c_str() ) );
+	f.PutLine( ssprintf( "#SAMPLELENGTH:%s;", FloatToCleanString(out.m_fMusicSampleLengthSeconds).c_str() ) );
 	float specBeat = out.GetSpecifiedLastBeat();
 	if( specBeat > 0 )
-		f.PutLine( ssprintf("#LASTBEATHINT:%.6f;", specBeat) );
+		f.PutLine( ssprintf("#LASTBEATHINT:%s;", FloatToCleanString(specBeat).c_str()) );
 
 	f.Write( "#SELECTABLE:" );
 	switch(out.m_SelectionDisplay)
@@ -66,10 +66,11 @@ static void WriteGlobalTags( RageFileBasic &f, Song &out )
 			break;
 		case DISPLAY_BPM_SPECIFIED:
 			if( out.m_fSpecifiedBPMMin == out.m_fSpecifiedBPMMax )
-				f.PutLine( ssprintf( "#DISPLAYBPM:%.6f;", out.m_fSpecifiedBPMMin ) );
+				f.PutLine( ssprintf( "#DISPLAYBPM:%s;", FloatToCleanString(out.m_fSpecifiedBPMMin).c_str() ) );
 			else
-				f.PutLine( ssprintf( "#DISPLAYBPM:%.6f:%.6f;",
-									 out.m_fSpecifiedBPMMin, out.m_fSpecifiedBPMMax ) );
+				f.PutLine( ssprintf( "#DISPLAYBPM:%s:%s;",
+									 FloatToCleanString(out.m_fSpecifiedBPMMin).c_str(),
+									 FloatToCleanString(out.m_fSpecifiedBPMMax).c_str() ) );
 			break;
 		case DISPLAY_BPM_RANDOM:
 			f.PutLine( ssprintf( "#DISPLAYBPM:*;" ) );
@@ -85,7 +86,7 @@ static void WriteGlobalTags( RageFileBasic &f, Song &out )
 	{
 		const BPMSegment *bs = ToBPM(bpms[i]);
 
-		f.PutLine( ssprintf( "%.6f=%.6f", bs->GetBeat(), bs->GetBPM() ) );
+		f.PutLine( ssprintf( "%s=%s", FloatToCleanString(bs->GetBeat()).c_str(), FloatToCleanString(bs->GetBPM()).c_str() ) );
 		if( i != bpms.size()-1 )
 			f.Write( "," );
 	}
@@ -144,7 +145,7 @@ static void WriteGlobalTags( RageFileBasic &f, Song &out )
 	std::vector<RString> stopLines;
 	for (std::pair<float const &, float const &> ap : allPauses)
 	{
-		stopLines.push_back(ssprintf("%.6f=%.6f", ap.first, ap.second));
+		stopLines.push_back(ssprintf("%s=%s", FloatToCleanString(ap.first).c_str(), FloatToCleanString(ap.second).c_str()));
 	}
 	f.PutLine(join(",\n", stopLines));
 
@@ -167,7 +168,7 @@ static void WriteGlobalTags( RageFileBasic &f, Song &out )
 		 * This tag will be removed on load.  Add it at a very high beat, so it won't cause
 		 * problems if loaded in older versions. */
 		if( b==0 && !out.GetBackgroundChanges(b).empty() )
-			f.PutLine( "99999=-nosongbg-=1.000=0=0=0 // don't automatically add -songbackground-" );
+			f.PutLine( "99999=-nosongbg-=1=0=0=0 // don't automatically add -songbackground-" );
 		f.PutLine( ";" );
 	}
 
@@ -240,7 +241,7 @@ static RString GetSMNotesTag( const Song &song, const Steps &in )
 		for( RadarCategory rc = (RadarCategory)0; rc < categories;
 			 enum_add<RadarCategory>( rc, 1 ) )
 		{
-			asRadarValues.push_back( ssprintf("%.6f", rv[rc]) );
+			asRadarValues.push_back( ssprintf("%s", FloatToCleanString(rv[rc]).c_str()) );
 		}
 	}
 	lines.push_back( ssprintf( "     %s:", join(",",asRadarValues).c_str() ) );

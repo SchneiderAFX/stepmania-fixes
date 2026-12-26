@@ -901,11 +901,11 @@ void NoteField::DrawPrimitives()
 			} \
 		}
 
-		draw_all_segments(std::to_string(seg->GetRatio()), Scroll, SCROLL);
-		draw_all_segments(std::to_string(seg->GetBPM()), BPM, BPM);
-		draw_all_segments(std::to_string(seg->GetPause()), Stop, STOP);
-		draw_all_segments(std::to_string(seg->GetPause()), Delay, DELAY);
-		draw_all_segments(std::to_string(seg->GetLength()), Warp, WARP);
+		draw_all_segments(FloatToCleanString(seg->GetRatio()), Scroll, SCROLL);
+		draw_all_segments(FloatToCleanString(seg->GetBPM()), BPM, BPM);
+		draw_all_segments(FloatToCleanString(seg->GetPause()), Stop, STOP);
+		draw_all_segments(FloatToCleanString(seg->GetPause()), Delay, DELAY);
+		draw_all_segments(FloatToCleanString(seg->GetLength()), Warp, WARP);
 		draw_all_segments(ssprintf("%g\n--\n%d", seg->GetNumF(), seg->GetDen()),
 			TimeSignature, TIME_SIG);
 		draw_all_segments(ssprintf("%d", seg->GetTicks()), Tickcount, TICKCOUNT);
@@ -913,10 +913,10 @@ void NoteField::DrawPrimitives()
 			ssprintf("%d/%d", seg->GetCombo(), seg->GetMissCombo()), Combo, COMBO);
 		draw_all_segments(seg->GetLabel(), Label, LABEL);
 		draw_all_segments(ssprintf("%s\n%s\n%s",
-				std::to_string(seg->GetRatio()).c_str(),
+				FloatToCleanString(seg->GetRatio()).c_str(),
 				(seg->GetUnit() == 1 ? "S" : "B"),
-				std::to_string(seg->GetDelay()).c_str()), Speed, SPEED);
-		draw_all_segments(std::to_string(seg->GetLength()), Fake, FAKE);
+				FloatToCleanString(seg->GetDelay()).c_str()), Speed, SPEED);
+		draw_all_segments(FloatToCleanString(seg->GetLength()), Fake, FAKE);
 #undef draw_all_segments
 
 		// Course mods text

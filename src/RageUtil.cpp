@@ -16,8 +16,11 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <ctime>
 #include <functional>
+#include <limits>
 #include <map>
 #include <numeric>
 #include <sstream>
@@ -1874,6 +1877,38 @@ bool StringToFloat( const RString &sString, float &fOut )
 
 	fOut = std::strtof(sString, &endPtr);
 	return sString.size() && *endPtr == '\0' && std::isfinite(fOut);
+}
+
+RString FloatToCleanString( float fValue, int iMaxDecimals )
+{
+	if( !std::isfinite(fValue) )
+		return "0";
+
+	/* A float can't hold most decimal numbers exactly, and math on them can be
+	 * off by the smallest possible step (125 becoming 124.999992). Allow that
+	 * much error when looking for a number with 3 decimals or less. The cap
+	 * keeps large beats from being moved to another row. */
+	const float fAbs = std::abs(fValue);
+	const float fStep = std::nextafter(fAbs, std::numeric_limits<float>::max()) - fAbs;
+	const float fTolerance = std::min(fStep * 2, 0.0001f);
+
+	char buf[64];
+	for( int i = 0; i <= iMaxDecimals; ++i )
+	{
+		snprintf( buf, sizeof(buf), "%.*f", i, fValue );
+		const float fDiff = std::abs(std::strtof(buf, nullptr) - fValue);
+		if( fDiff == 0 || (i <= 3 && fDiff <= fTolerance) )
+			break;
+	}
+
+	RString ret = buf;
+	if( ret.find('.') != std::string::npos )
+	{
+		ret.erase( ret.find_last_not_of('0') + 1 );
+		if( ret[ret.size()-1] == '.' )
+			ret.erase( ret.size()-1 );
+	}
+	return ret == "-0" ? RString("0") : ret;
 }
 
 RString FloatToString( const float &num )
